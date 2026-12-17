@@ -1,0 +1,3 @@
+# Transcripción y alineación de audio para el módulo multitracks.
+# Se instalan solo si se construye la imagen con WITH_ML=true (ver backend/Dockerfile).
+openai-whisper==20231117
