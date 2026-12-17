@@ -310,6 +310,12 @@ nav button:hover {
   align-items: start;
 }
 
+/* Sin esto, una columna `1fr` crece hasta el ancho mínimo del contenido (p. ej. el calendario)
+   y en móvil la página se desborda hacia la derecha. */
+.section-grid > * {
+  min-width: 0;
+}
+
 .mini-dashboard {
   grid-column: 1 / -1;
   display: flex;
@@ -3566,11 +3572,11 @@ textarea.input:focus {
   }
 
   .section-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .table-header,
