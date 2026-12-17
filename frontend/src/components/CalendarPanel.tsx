@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Event, Facility, Ministry, Person, Reservation } from '../types'
-import { toLocalDateKey, type CalendarItem } from '../utils/calendar'
+import {
+  dateKeyOf,
+  findReservationConflict,
+  formatShortDate,
+  timelineSpanOf,
+  timeOf,
+  toLocalDateKey,
+  type CalendarItem,
+} from '../utils/calendar'
 
 type CalendarEventForm = {
   id: string
@@ -192,6 +200,38 @@ const CalendarPanel = ({
   const visibleTimelineBlocks = timelineBlocks.length
     ? timelineBlocks
     : [{ inicio: '', fin: '', tipo: '', observacion: '', encargado_person_id: '' }]
+
+  const timelineSpan = timelineSpanOf(calendarEventForm.timeline_blocks)
+
+  // Aviso antes de guardar: el mismo espacio ya está reservado en ese horario.
+  const facilityConflict = useMemo(() => {
+    const facilityId = Number(calendarReservationForm.facility_id)
+    const start = reservationStartTime || timelineSpan?.start || ''
+    const end = reservationEndTime || timelineSpan?.end || ''
+    const conflict = findReservationConflict(
+      reservations,
+      facilityId,
+      calendarEventForm.date,
+      start,
+      end,
+      calendarReservationForm.id ? Number(calendarReservationForm.id) : undefined
+    )
+    if (!conflict) return ''
+    const facilityName = facilities.find((item) => item.id === facilityId)?.name ?? 'El espacio'
+    const otherEvent = conflict.event_id ? eventsById.get(conflict.event_id)?.name : undefined
+    return `${facilityName} ya está reservado de ${timeOf(conflict.inicio)} a ${timeOf(conflict.fin)}${otherEvent ? ` para «${otherEvent}»` : ''}. Elige otro espacio u horario.`
+  }, [
+    calendarReservationForm.facility_id,
+    calendarReservationForm.id,
+    calendarEventForm.date,
+    reservationStartTime,
+    reservationEndTime,
+    timelineSpan?.start,
+    timelineSpan?.end,
+    reservations,
+    facilities,
+    eventsById,
+  ])
 
   const timelineTypeRows = useMemo(
     () => timelineTypes.map((type, index) => ({ index, type, actions: '' })),
@@ -560,7 +600,8 @@ const CalendarPanel = ({
                           setCalendarEventForm({
                             id: String(selectedEvent.id),
                             name: selectedEvent.name,
-                            date: selectedEvent.date ?? '',
+                            // El input date solo acepta YYYY-MM-DD; con la hora quedaba vacío y al guardar se borraba la fecha.
+                            date: selectedEvent.date ? dateKeyOf(selectedEvent.date) : '',
                             ministry_id: selectedEvent.ministry_id
                               ? String(selectedEvent.ministry_id)
                               : '',
@@ -604,6 +645,20 @@ const CalendarPanel = ({
                               : ''
                           )
                         }
+                      } else {
+                        // Evento sin reserva: limpiar la reserva anterior para no moverla a este evento al guardar.
+                        setCalendarReservationForm({
+                          id: '',
+                          facility_id: '',
+                          event_id: item.eventId ? String(item.eventId) : '',
+                          inicio: '',
+                          fin: '',
+                          responsable_person_id: '',
+                          estado: '',
+                        })
+                        setReservationStartTime('')
+                        setReservationEndTime('')
+                        setResponsableName('')
                       }
                     }}
                   >
@@ -853,24 +908,45 @@ const CalendarPanel = ({
                 ))}
               </select>
             </label>
-            <label className="field">
-              Inicio
-              <input
-                className="input"
-                type="time"
-                value={reservationStartTime}
-                onChange={(event) => setReservationStartTime(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              Fin
-              <input
-                className="input"
-                type="time"
-                value={reservationEndTime}
-                onChange={(event) => setReservationEndTime(event.target.value)}
-              />
-            </label>
+            {/* La fecha es la del evento y el horario sale del cronograma: no se vuelve a pedir. */}
+            <p className="field-hint">
+              {calendarEventForm.date
+                ? `Fecha: ${formatShortDate(calendarEventForm.date)} (la del evento)`
+                : 'Fecha: elige la fecha del evento arriba'}
+              {timelineSpan && !reservationStartTime && !reservationEndTime
+                ? ` · Horario del cronograma: ${timelineSpan.start} – ${timelineSpan.end}`
+                : ''}
+            </p>
+            <details className="reservation-time-override" open={Boolean(reservationStartTime || reservationEndTime) || !timelineSpan}>
+              <summary>
+                {timelineSpan ? 'Usar otro horario para el espacio' : 'Horario del espacio'}
+              </summary>
+              <label className="field">
+                Inicio
+                <input
+                  className="input"
+                  type="time"
+                  value={reservationStartTime}
+                  onChange={(event) => setReservationStartTime(event.target.value)}
+                  placeholder={timelineSpan?.start}
+                />
+              </label>
+              <label className="field">
+                Fin
+                <input
+                  className="input"
+                  type="time"
+                  value={reservationEndTime}
+                  onChange={(event) => setReservationEndTime(event.target.value)}
+                  placeholder={timelineSpan?.end}
+                />
+              </label>
+            </details>
+            {facilityConflict ? (
+              <p className="notice notice--error" role="alert">
+                {facilityConflict}
+              </p>
+            ) : null}
             <label className="field">
               Responsable
               <input

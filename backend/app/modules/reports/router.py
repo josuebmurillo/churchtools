@@ -63,6 +63,24 @@ def get_event_for_attendance(event_id: int) -> dict:
         return {"id": event.id, "is_worship": bool(event.is_worship), "date": event.date}
 
 
+def ensure_single_report_per_event(db, event_id: int | None, exclude_id: int | None = None) -> None:
+    """Un culto tiene un solo reporte de asistencia: el segundo se rechaza (409) en vez de duplicar."""
+    if event_id is None:
+        return
+    query = db.query(AttendanceSnapshotModel).filter(AttendanceSnapshotModel.event_id == event_id)
+    if exclude_id is not None:
+        query = query.filter(AttendanceSnapshotModel.id != exclude_id)
+    existing = query.first()
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Este culto ya tiene un reporte de asistencia (id {existing.id}); "
+                "edítalo en lugar de crear otro."
+            ),
+        )
+
+
 def resolve_attendance_fecha_and_event(fecha: str, event_id: int | None) -> tuple[str, int | None]:
     if event_id is None:
         return fecha, None
@@ -133,6 +151,7 @@ def create_attendance_snapshot(payload: AttendanceSnapshotCreate):
     total_asistencia = total_visitantes + total_servidores
 
     with SessionLocal() as db:
+        ensure_single_report_per_event(db, event_id)
         snapshot = AttendanceSnapshotModel(
             fecha=fecha,
             event_id=event_id,
@@ -164,6 +183,7 @@ def update_attendance_snapshot(snapshot_id: int, payload: AttendanceSnapshotCrea
         snapshot = db.get(AttendanceSnapshotModel, snapshot_id)
         if not snapshot:
             raise HTTPException(status_code=404, detail="Attendance snapshot not found")
+        ensure_single_report_per_event(db, event_id, exclude_id=snapshot_id)
         snapshot.fecha = fecha
         snapshot.event_id = event_id
         snapshot.total_asistencia = total_asistencia

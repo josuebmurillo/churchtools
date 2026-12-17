@@ -69,6 +69,41 @@ const MetricsPanel = ({
     [events]
   )
 
+  // Un reporte por culto: si el culto ya tiene uno, se edita en lugar de duplicarlo.
+  const reportByEventId = useMemo(() => {
+    const map = new Map<number, AttendanceSnapshot>()
+    attendanceHistory.data.forEach((row) => {
+      if (row.event_id) map.set(row.event_id, row)
+    })
+    return map
+  }, [attendanceHistory.data])
+
+  const handleSelectAttendanceEvent = (selectedEventId: string) => {
+    if (!selectedEventId) {
+      setEditingAttendanceId(null)
+      setAttendanceForm({ ...attendanceForm, event_id: '' })
+      return
+    }
+    const existing = reportByEventId.get(Number(selectedEventId))
+    if (existing) {
+      setEditingAttendanceId(existing.id)
+      setAttendanceForm({
+        fecha: existing.fecha,
+        event_id: selectedEventId,
+        total_visitantes: String(existing.total_visitantes),
+        total_servidores: String(existing.total_servidores),
+      })
+      return
+    }
+    const selectedEvent = worshipEvents.find((item) => item.id === Number(selectedEventId))
+    setEditingAttendanceId(null)
+    setAttendanceForm({
+      ...attendanceForm,
+      event_id: selectedEventId,
+      fecha: selectedEvent?.date ? dateKeyOf(selectedEvent.date) : attendanceForm.fecha,
+    })
+  }
+
   const formatEventLabel = (item: Event) => {
     const dateLabel = item.date ? formatShortDate(dateKeyOf(item.date)) : 'sin fecha'
     return `${dateLabel} · ${item.name}`
@@ -109,45 +144,40 @@ const MetricsPanel = ({
     <Panel title="Registrar reportes" subtitle="Ingresa reportes manuales y asócialos a un evento cuando aplique." className="module-panel--full">
       <div className="section-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
         <form className="form" onSubmit={handleAttendanceSubmit}>
+          {/* Primero el culto: si se elige uno, la fecha sale del culto y no se vuelve a pedir. */}
           <label className="field">
-            Fecha
-            <input
-              className="input"
-              type="date"
-              value={attendanceForm.fecha}
-              onChange={(event) => setAttendanceForm({ ...attendanceForm, fecha: event.target.value })}
-              required
-              disabled={Boolean(attendanceForm.event_id)}
-            />
-          </label>
-          <label className="field">
-            Evento culto asociado
+            Culto
             <select
               className="input"
               value={attendanceForm.event_id}
-              onChange={(event) => {
-                const selectedEventId = event.target.value
-                if (!selectedEventId) {
-                  setAttendanceForm({
-                    ...attendanceForm,
-                    event_id: '',
-                  })
-                  return
-                }
-                const selectedEvent = worshipEvents.find((item) => item.id === Number(selectedEventId))
-                setAttendanceForm({
-                  ...attendanceForm,
-                  event_id: selectedEventId,
-                  fecha: selectedEvent?.date ? selectedEvent.date.split('T')[0] : attendanceForm.fecha,
-                })
-              }}
+              onChange={(event) => handleSelectAttendanceEvent(event.target.value)}
             >
-              <option value="">Sin evento asociado</option>
+              <option value="">Sin culto asociado (indicar fecha)</option>
               {worshipEvents.map((item) => (
-                <option key={`attendance-event-${item.id}`} value={item.id}>{formatEventLabel(item)}</option>
+                <option key={`attendance-event-${item.id}`} value={item.id}>
+                  {formatEventLabel(item)}
+                  {reportByEventId.has(item.id) ? ' · ya registrado' : ''}
+                </option>
               ))}
             </select>
           </label>
+          {attendanceForm.event_id ? (
+            <p className="field-hint">
+              Fecha del culto: {formatShortDate(attendanceForm.fecha)}
+              {editingAttendanceId ? ' · editando el reporte existente' : ''}
+            </p>
+          ) : (
+            <label className="field">
+              Fecha
+              <input
+                className="input"
+                type="date"
+                value={attendanceForm.fecha}
+                onChange={(event) => setAttendanceForm({ ...attendanceForm, fecha: event.target.value })}
+                required
+              />
+            </label>
+          )}
           <label className="field">
             Visitantes
             <input className="input" type="number" min="0" value={attendanceForm.total_visitantes} onChange={(event) => setAttendanceForm({ ...attendanceForm, total_visitantes: event.target.value })} required />

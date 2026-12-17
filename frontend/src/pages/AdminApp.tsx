@@ -25,7 +25,14 @@ import Panel from '../components/Panel'
 import TrackingPanel from '../components/TrackingPanel'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
-import { buildCalendarDays, buildCalendarItemsByDate, toLocalDateKey } from '../utils/calendar'
+import {
+  buildCalendarDays,
+  buildCalendarItemsByDate,
+  findReservationConflict,
+  timeOf,
+  timelineSpanOf,
+  toLocalDateKey,
+} from '../utils/calendar'
 import {
   buildAgePyramid,
   buildGenderDoughnut,
@@ -867,9 +874,56 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         return
       }
 
+      if (!calendarEventForm.date) {
+        setActionStatus('Elige la fecha del evento')
+        return
+      }
+
+      // Horario de la reserva: el que se escribió, o el que cubre el cronograma.
+      const timelineSpan = timelineSpanOf(calendarEventForm.timeline_blocks)
+      const reservationStart = reservationStartTime || timelineSpan?.start || ''
+      const reservationEnd = reservationEndTime || timelineSpan?.end || ''
+      if (!reservationStart || !reservationEnd) {
+        setActionStatus('Indica el horario: agrega bloques al cronograma o escribe inicio y fin de la reserva')
+        return
+      }
+      if (reservationStart >= reservationEnd) {
+        setActionStatus('La hora de inicio de la reserva debe ser antes de la hora de fin')
+        return
+      }
+
+      const currentEventId = calendarEventForm.id ? Number(calendarEventForm.id) : null
+      // Un evento, una reserva: si el evento ya tiene una y no se cargó, se actualiza esa en vez de crear otra.
+      const reservationId =
+        (calendarReservationForm.id ? Number(calendarReservationForm.id) : null) ??
+        (currentEventId
+          ? reservations.data.find((item) => item.event_id === currentEventId)?.id ?? null
+          : null)
+
+      const conflict = findReservationConflict(
+        reservations.data,
+        Number(calendarReservationForm.facility_id),
+        calendarEventForm.date,
+        reservationStart,
+        reservationEnd,
+        reservationId ?? undefined
+      )
+      if (conflict) {
+        const facilityName = facilitiesById.get(conflict.facility_id)?.name ?? 'El espacio'
+        const otherEvent = conflict.event_id ? eventsById.get(conflict.event_id)?.name : undefined
+        setActionStatus(
+          `${facilityName} ya está reservado de ${timeOf(conflict.inicio)} a ${timeOf(conflict.fin)}${otherEvent ? ` para «${otherEvent}»` : ''}. Elige otro espacio u horario.`
+        )
+        return
+      }
+
+      // La fecha del evento guarda también la hora de inicio (la usan el calendario y la app de músicos).
+      const originalTime = currentEventId ? timeOf(eventsById.get(currentEventId)?.date) : ''
+      const eventStartTime = timelineSpan?.start || originalTime || reservationStart
+
       const eventPayload = {
         name: calendarEventForm.name,
-        date: calendarEventForm.date || null,
+        date: `${calendarEventForm.date}T${eventStartTime}:00`,
         ministry_id: calendarEventForm.ministry_id ? Number(calendarEventForm.ministry_id) : null,
         schedule: calendarEventForm.schedule || null,
         is_worship: calendarEventForm.is_worship,
@@ -966,17 +1020,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         })
       }
 
-      const reservationDate =
-        calendarEventForm.date ||
-        calendarReservationForm.inicio?.split('T')[0] ||
-        calendarReservationForm.fin?.split('T')[0] ||
-        ''
-      if (!reservationDate) {
-        setActionStatus('Selecciona la fecha del evento para la reserva')
-        return
-      }
-      const inicio = reservationStartTime ? `${reservationDate}T${reservationStartTime}` : null
-      const fin = reservationEndTime ? `${reservationDate}T${reservationEndTime}` : null
+      const reservationDate = calendarEventForm.date
+      const inicio = `${reservationDate}T${reservationStart}`
+      const fin = `${reservationDate}T${reservationEnd}`
 
       const reservationPayload = {
         facility_id: Number(calendarReservationForm.facility_id),
@@ -989,8 +1035,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         estado: calendarReservationForm.estado || null,
       }
 
-      if (calendarReservationForm.id) {
-        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), {
+      if (reservationId) {
+        await fetchJson(buildUrl('calendar', `/reservations/${reservationId}`), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reservationPayload),
@@ -1036,9 +1082,10 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
   const handleCalendarDayClick = (date: string) => {
     setCalendarEventForm((prev) => ({ ...prev, date, timeline_blocks: prev.timeline_blocks ?? '' }))
-    setCalendarReservationForm((prev) => ({ ...prev, inicio: `${date}T09:00`, fin: `${date}T11:00` }))
-    setReservationStartTime('09:00')
-    setReservationEndTime('11:00')
+    // Sin horario fijo: la reserva toma el horario del cronograma salvo que se indique otro.
+    setCalendarReservationForm((prev) => ({ ...prev, inicio: '', fin: '' }))
+    setReservationStartTime('')
+    setReservationEndTime('')
   }
 
   const handleCreateTeam = async (event: FormEvent<HTMLFormElement>, ministryId?: number) => {
