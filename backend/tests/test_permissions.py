@@ -42,7 +42,20 @@ def test_health_of_every_module(client):
 
 
 def test_open_module_needs_no_token(client):
-    assert client.get("/api/people/people").status_code == 200
+    # pdfs y multitracks siguen públicos (el navegador carga audios y PDF por URL directa).
+    assert client.get("/api/pdfs/health").status_code == 200
+
+
+def test_personal_data_modules_require_session(client):
+    token = _register_and_login(client, f"sesion_{uuid.uuid4().hex[:8]}")
+    headers = {"Authorization": f"Bearer {token}"}
+    for path in ["/api/people/people", "/api/groups/small-groups", "/api/comms/announcements"]:
+        assert client.get(path).status_code == 401, path
+        assert client.get(path, headers={"Authorization": "Bearer token-falso"}).status_code == 401, path
+        # Basta con una sesión válida: no se exige un permiso concreto.
+        assert client.get(path, headers=headers).status_code == 200, path
+    for module in ["people", "groups", "comms"]:
+        assert client.get(f"/api/{module}/health").status_code == 200, module
 
 
 def test_protected_module_requires_token(client):

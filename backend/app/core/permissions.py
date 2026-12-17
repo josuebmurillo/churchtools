@@ -27,6 +27,15 @@ PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
 }
 
 
+# Módulos con datos personales: no exigen un permiso concreto, pero sí una sesión válida.
+# (pdfs y multitracks siguen públicos: el navegador carga sus audios y PDF por URL, sin token.)
+SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms"})
+
+
+def requires_session(module: str, relative_path: str) -> bool:
+    return module in SESSION_REQUIRED_MODULES and relative_path != "/health"
+
+
 def required_permission(module: str, relative_path: str) -> str | None:
     if relative_path == "/health":
         return None
@@ -47,14 +56,16 @@ def module_guard(module: str):
     def guard(request: Request, authorization: str | None = Header(default=None)) -> None:
         relative_path = request.url.path[len(f"/api/{module}") :] or "/"
         permission = required_permission(module, relative_path)
-        if permission is None:
+        if permission is None and not requires_session(module, relative_path):
             return
         if not authorization:
             raise HTTPException(status_code=401, detail="Authentication required")
         # Import diferido: el módulo de seguridad depende de core.db, no de este archivo.
         from app.modules.security.router import permission_names_from_authorization
 
-        if permission not in permission_names_from_authorization(authorization):
+        # Valida el token siempre (401 si no es válido), aunque no se pida un permiso concreto.
+        granted = permission_names_from_authorization(authorization)
+        if permission is not None and permission not in granted:
             raise HTTPException(status_code=403, detail=f"Permission required: {permission}")
 
     return guard
