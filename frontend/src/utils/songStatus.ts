@@ -20,7 +20,22 @@ export const SONG_TAG_LABELS: Record<SongTag, string> = {
   follow_me: 'Follow Me',
 }
 
-export const isSongStatus = (value: unknown): value is SongStatus =>
+// Qué significa cada estado/etiqueta (resumen de la hoja "Notas" del repertorio). Se muestra como ayuda.
+export const SONG_STATUS_DESCRIPTIONS: Record<SongStatus, string> = {
+  activa: 'Repertorio oficial, lista para usarse con regularidad en los servicios.',
+  en_implementacion: 'En preparación: se está ensayando o adaptando antes de usarse.',
+  legado: 'Ya no se usa con frecuencia; se conserva para ocasiones especiales, medleys o transiciones.',
+  archivada: 'Retirada del repertorio; se guarda como parte del historial del ministerio.',
+  en_pausa: 'Fuera de uso temporalmente por una decisión puntual.',
+}
+
+export const SONG_TAG_DESCRIPTIONS: Record<SongTag, string> = {
+  navidad: 'Para la temporada de Navidad.',
+  resurreccion: 'Para Semana Santa y Resurrección.',
+  follow_me: 'Parte del repertorio Follow Me.',
+}
+
+export const isSongStatus =(value: unknown): value is SongStatus =>
   typeof value === 'string' && (SONG_STATUSES as readonly string[]).includes(value)
 
 export const isSongTag = (value: unknown): value is SongTag =>

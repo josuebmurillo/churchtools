@@ -23,6 +23,7 @@ import {
   type SongStatus,
   type SongTag,
 } from '../utils/songStatus'
+import SongLibrary from '../components/SongLibrary'
 
 type MusicAppProps = {
   onLogout: () => void
@@ -115,23 +116,6 @@ const EMPTY_SONG_FORM = {
   notes: '',
 }
 
-// Filtro de la biblioteca: todas, un estado, una etiqueta o canciones sin estado.
-type SongStatusFilter = SongStatus | SongTag | 'todas' | 'sin_estado'
-const SONG_FILTERS: SongStatusFilter[] = ['todas', ...SONG_STATUSES, ...SONG_TAGS, 'sin_estado']
-const songFilterLabel = (filter: SongStatusFilter): string =>
-  filter === 'todas'
-    ? 'Todas'
-    : filter === 'sin_estado'
-      ? 'Sin estado'
-      : isSongStatus(filter)
-        ? SONG_STATUS_LABELS[filter]
-        : SONG_TAG_LABELS[filter]
-const songMatchesFilter = (song: Song, filter: SongStatusFilter): boolean => {
-  if (filter === 'todas') return true
-  if (filter === 'sin_estado') return !isSongStatus(song.status)
-  if (isSongStatus(filter)) return song.status === filter
-  return songTagsOf(song.tags).includes(filter)
-}
 
 const MusicApp = ({ onLogout }: MusicAppProps) => {
   // Estados y setters para mixer y stems
@@ -231,8 +215,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     tonalidad_override: '',
     bpm_override: '',
   })
-  const [songSearch, setSongSearch] = useState('')
-  const [songStatusFilter, setSongStatusFilter] = useState<SongStatusFilter>('todas')
   const [showSongEditor, setShowSongEditor] = useState(false)
   const [fullScreenPdfUrl, setFullScreenPdfUrl] = useState<string | null>(null)
   const [mediaThumbnailsBySongId, setMediaThumbnailsBySongId] = useState<Record<number, string>>({})
@@ -2330,41 +2312,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return () => window.removeEventListener('keydown', handleKeydown)
   }, [activeSection, hasPreviousSong, hasNextSong, moveFocusedSong, showPracticeNavigation])
 
-  const songStatusCounts = useMemo(
-    () =>
-      Object.fromEntries(
-        SONG_FILTERS.map((filter) => [
-          filter,
-          songs.data.filter((song) => songMatchesFilter(song, filter)).length,
-        ])
-      ) as Record<SongStatusFilter, number>,
-    [songs.data]
-  )
-
-  const filteredSongs = useMemo(() => {
-    const query = songSearch.trim().toLowerCase()
-    return songs.data
-      .filter((song) => songMatchesFilter(song, songStatusFilter))
-      .filter((song) => {
-        if (!query) return true
-        const text = [
-          song.name,
-          song.author,
-          song.version_artist,
-          song.key,
-          song.category,
-          song.service_section,
-          isSongStatus(song.status) ? SONG_STATUS_LABELS[song.status] : '',
-          ...songTagsOf(song.tags).map((tag) => SONG_TAG_LABELS[tag]),
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase()
-        return text.includes(query)
-      })
-      .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
-  }, [songs.data, songSearch, songStatusFilter])
-
   const uploadMultitrackArchive = async (songId: number, file: File) => {
     setUploadingMultitrackZip(true)
     setUploadingSongId(songId)
@@ -3794,150 +3741,23 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 </button>
               }
             >
-              <label className="field">
-                Buscar canción
-                <input
-                  className="input"
-                  value={songSearch}
-                  onChange={(event) => setSongSearch(event.target.value)}
-                  placeholder="Título, intérprete, tonalidad, categoría o etiqueta"
-                />
-              </label>
-              <div className="music-status-filter" role="group" aria-label="Filtrar por etiqueta">
-                {/* Todos los estados y etiquetas se muestran aunque estén en 0 (p. ej. Navidad);
-                    "Sin estado" solo si hay canciones así. */}
-                {SONG_FILTERS.filter(
-                  (filter) => filter !== 'sin_estado' || songStatusCounts[filter] > 0
-                ).map((filter) => (
-                    <button
-                      key={`song-status-filter-${filter}`}
-                      type="button"
-                      className={`music-status-chip music-status-chip--${filter} ${songStatusFilter === filter ? 'is-selected' : ''}`}
-                      aria-pressed={songStatusFilter === filter}
-                      onClick={() => setSongStatusFilter(filter)}
-                    >
-                      {songFilterLabel(filter)}
-                      <span className="music-status-chip__count">{songStatusCounts[filter]}</span>
-                    </button>
-                ))}
-              </div>
-              {songs.loading ? (
-                <div className="table-row loading">Cargando canciones...</div>
-              ) : filteredSongs.length === 0 ? (
-                <div className="table-row loading">{songs.error ?? 'Sin canciones'}</div>
-              ) : (
-                <div className="music-library-grid">
-                  {filteredSongs.map((song) => {
-                    const thumbnail = mediaThumbnailsBySongId[song.id] ?? ''
-                    const mediaProvider = getMediaProvider(song.youtube_url)
-                    const stems = stemsBySongId.get(song.id) ?? []
-                    const isActivePractice = libraryPracticeSongId === song.id
-                    return (
-                      <article
-                        key={`music-library-song-${song.id}`}
-                        className={`music-library-card ${isActivePractice ? 'active' : ''}`}
-                        onClick={() => {
-                          setLibraryPracticeSongId(song.id)
-                          setPracticeMode('library')
-                          handleSectionChange('ensayo')
-                        }}
-                      >
-                        <div className="music-library-thumb-wrap">
-                          {thumbnail ? (
-                            <img src={thumbnail} alt={song.name} className="music-library-thumb" />
-                          ) : (
-                            <div
-                              className={`music-library-thumb music-library-thumb--placeholder music-library-thumb--placeholder--${mediaProvider}`}
-                            >
-                              <strong>{getMediaPlaceholderLabel(mediaProvider, song.name)}</strong>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="music-library-meta">
-                          <div className="music-library-title-row">
-                            <h4>{song.name}</h4>
-                            <span className={`music-provider-badge music-provider-badge--${mediaProvider}`}>
-                              {mediaProvider === 'youtube'
-                                ? 'YouTube'
-                                : mediaProvider === 'soundcloud'
-                                  ? 'SoundCloud'
-                                  : mediaProvider === 'spotify'
-                                    ? 'Spotify'
-                                    : mediaProvider === 'apple'
-                                      ? 'Apple Music'
-                                      : 'Sin enlace'}
-                            </span>
-                          </div>
-                          {isSongStatus(song.status) || songTagsOf(song.tags).length > 0 ? (
-                            <div className="music-status-badges">
-                              {isSongStatus(song.status) ? (
-                                <span className={`music-status-badge music-status-badge--${song.status}`}>
-                                  {SONG_STATUS_LABELS[song.status]}
-                                </span>
-                              ) : null}
-                              {songTagsOf(song.tags).map((tag) => (
-                                <span
-                                  key={`song-tag-${song.id}-${tag}`}
-                                  className={`music-status-badge music-status-badge--tag music-status-badge--${tag}`}
-                                >
-                                  {SONG_TAG_LABELS[tag]}
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
-                          <p>
-                            {song.version_artist && song.version_artist !== song.author
-                              ? `${song.version_artist} · orig. ${song.author ?? '—'}`
-                              : (song.author ?? song.version_artist ?? 'Autor no definido')}
-                          </p>
-                          <small>Tonalidad: {song.key ?? '—'} · BPM: {song.bpm ?? '—'}</small>
-                          {song.category || song.service_section ? (
-                            <small>
-                              {[song.category, song.service_section].filter(Boolean).join(' · ')}
-                            </small>
-                          ) : null}
-                          <small>
-                            Multipista: {stems.length > 0 ? `${stems.length} stem(s)` : 'No'}
-                          </small>
-                        </div>
-
-                        {stems.length > 0 ? (
-                          <div className="music-library-stems">
-                            {stems.slice(0, 4).map((stem) => (
-                              <span key={`stem-chip-${song.id}-${stem.id}`}>{stem.stem_name}</span>
-                            ))}
-                            {stems.length > 4 ? <span>+{stems.length - 4} más</span> : null}
-                          </div>
-                        ) : null}
-
-                        <div className="music-library-actions">
-                          <button
-                            className="action-button ghost"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              handleStartEditSong(song)
-                            }}
-                          >
-                            Editar
-                          </button>
-                          <button
-                            className="action-button danger"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              void handleDeleteSong(song.id)
-                            }}
-                          >
-                            Eliminar
-                          </button>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
+              <SongLibrary
+                songs={songs.data}
+                loading={songs.loading}
+                error={songs.error ?? null}
+                thumbnailsBySongId={mediaThumbnailsBySongId}
+                stemsBySongId={stemsBySongId}
+                activeSongId={libraryPracticeSongId}
+                getMediaProvider={getMediaProvider}
+                getPlaceholderLabel={getMediaPlaceholderLabel}
+                onOpenPractice={(song) => {
+                  setLibraryPracticeSongId(song.id)
+                  setPracticeMode('library')
+                  handleSectionChange('ensayo')
+                }}
+                onEdit={handleStartEditSong}
+                onDelete={(song) => void handleDeleteSong(song.id)}
+              />
             </Panel>
 
             {showSongEditor ? (
