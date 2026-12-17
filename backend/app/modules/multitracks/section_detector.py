@@ -236,9 +236,9 @@ def collect_candidates_from_words(words: list[dict]) -> list[SectionCandidate]:
 
         start = float(word.get("start", 0.0))
         confidence = word.get("score")
-        if not isinstance(confidence, (int, float)):
+        if not isinstance(confidence, int | float):
             confidence = word.get("probability")
-        score = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+        score = float(confidence) if isinstance(confidence, int | float) else 0.0
         source = "word"
         resolved_words.append((token, start, score, source))
 

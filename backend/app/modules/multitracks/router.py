@@ -448,7 +448,7 @@ def waveform_to_public(item: WaveformModel) -> WaveformPublic:
     except json.JSONDecodeError:
         bins_raw = []
 
-    bins = [float(value) for value in bins_raw if isinstance(value, (int, float))]
+    bins = [float(value) for value in bins_raw if isinstance(value, int | float)]
     return WaveformPublic(
         song_id=item.song_id,
         bins=bins,
