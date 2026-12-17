@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import fs from 'fs';
+import fs from 'fs'
 
-// https://vite.dev/config/
+// Desarrollo local: HTTPS con certificados de mkcert (ver docs/desarrollo.md).
+// Las peticiones a /api se reenvían al backend sin reescribir la ruta.
 export default defineConfig({
   plugins: [react()],
   server: {
@@ -16,7 +17,6 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
   },
