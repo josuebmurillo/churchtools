@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Bar, Doughnut, Line } from 'react-chartjs-2'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
 import type { AttendanceSnapshot, Event } from '../types'
-import { toLocalDateKey } from '../utils/calendar'
+import { dateKeyOf, formatShortDate, toLocalDateKey } from '../utils/calendar'
 import type { ChartData, ChartOptions } from 'chart.js'
 
 type MetricsPanelProps = {
@@ -55,9 +55,6 @@ const MetricsPanel = ({
   onUpdateAttendanceReport,
   onDeleteAttendanceReport,
 }: MetricsPanelProps) => {
-  const [isLargeScreen, setIsLargeScreen] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
-  )
   const [attendanceForm, setAttendanceForm] = useState({
     fecha: toLocalDateKey(new Date()),
     event_id: '',
@@ -73,22 +70,12 @@ const MetricsPanel = ({
   )
 
   const formatEventLabel = (item: Event) => {
-    const dateLabel = item.date ? item.date.split('T')[0] : 'sin fecha'
-    return `${item.name} (${dateLabel})`
+    const dateLabel = item.date ? formatShortDate(dateKeyOf(item.date)) : 'sin fecha'
+    return `${dateLabel} · ${item.name}`
   }
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-
-    const mediaQuery = window.matchMedia('(min-width: 1024px)')
-    const updateSize = () => setIsLargeScreen(mediaQuery.matches)
-    updateSize()
-
-    mediaQuery.addEventListener('change', updateSize)
-    return () => mediaQuery.removeEventListener('change', updateSize)
-  }, [])
-
-  const doughnutLegendPosition = isLargeScreen ? 'right' : 'bottom'
+  // Abajo siempre: las tarjetas son angostas y a la derecha la leyenda se cortaba ("solterc").
+  const doughnutLegendPosition = 'bottom' as const
 
   const handleAttendanceSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -251,7 +238,7 @@ const MetricsPanel = ({
             <Doughnut
               data={genderDoughnut}
               options={{
-                plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b' } } },
+                plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b', boxWidth: 10, boxHeight: 10, padding: 8, font: { size: 11 } } } },
                 cutout: '65%',
               }}
             />
@@ -307,7 +294,7 @@ const MetricsPanel = ({
                 data={maritalDoughnut}
                 options={{
                   plugins: {
-                    legend: { position: doughnutLegendPosition, labels: { color: '#64748b' } },
+                    legend: { position: doughnutLegendPosition, labels: { color: '#64748b', boxWidth: 10, boxHeight: 10, padding: 8, font: { size: 11 } } },
                   },
                   cutout: '65%',
                 }}

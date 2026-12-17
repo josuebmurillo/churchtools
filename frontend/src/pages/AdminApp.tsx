@@ -71,6 +71,34 @@ type AdminAppProps = {
 
 const MILLISECONDS_PER_YEAR = 31557600000
 
+const normalizeGender = (value: string | null | undefined): 'Masculino' | 'Femenino' | 'Otros' => {
+  const v = (value ?? '').trim().toLowerCase()
+  if (['m', 'masculino', 'hombre', 'male'].includes(v)) return 'Masculino'
+  if (['f', 'femenino', 'mujer', 'female'].includes(v)) return 'Femenino'
+  return 'Otros'
+}
+
+const MARITAL_LABELS: Record<string, string> = {
+  soltero: 'Soltero/a',
+  soltera: 'Soltero/a',
+  casado: 'Casado/a',
+  casada: 'Casado/a',
+  union_libre: 'Unión libre',
+  'union libre': 'Unión libre',
+  divorciado: 'Divorciado/a',
+  divorciada: 'Divorciado/a',
+  viudo: 'Viudo/a',
+  viuda: 'Viudo/a',
+  separado: 'Separado/a',
+  separada: 'Separado/a',
+}
+
+const maritalLabel = (value: string | null | undefined): string => {
+  const v = (value ?? '').trim()
+  if (!v) return 'No especificado'
+  return MARITAL_LABELS[v.toLowerCase()] ?? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
+}
+
 const calculateAge = (birthDate: string | null | undefined, referenceNowMs: number) => {
   if (!birthDate) return null
   const birthMs = new Date(birthDate).getTime()
@@ -375,9 +403,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       return {
         name: person.name,
         status: person.status ?? '—',
-        gender: person.gender ?? '—',
+        gender: person.gender ? (normalizeGender(person.gender) === 'Otros' ? person.gender : normalizeGender(person.gender)) : '—',
         age: age && age > 0 ? age : '—',
-        marital_status: person.marital_status ?? '—',
+        marital_status: person.marital_status ? maritalLabel(person.marital_status) : '—',
         phone: person.phone ?? '—',
         email: person.email ?? '—',
         ministry: ministriesLabel || 'Sin ministerio asignado',
@@ -425,7 +453,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     }
 
     people.data.forEach((person) => {
-      const gender = person.gender ?? 'Otros'
+      // Normaliza: los datos guardan "masculino", "Masculino", "M", etc.
+      const gender = normalizeGender(person.gender)
       if (gender === 'Masculino') {
         genderCounts.Masculino += 1
       } else if (gender === 'Femenino') {
@@ -434,7 +463,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         genderCounts.Otros += 1
       }
 
-      const marital = person.marital_status ?? 'No especificado'
+      const marital = maritalLabel(person.marital_status)
       maritalCounts.set(marital, (maritalCounts.get(marital) ?? 0) + 1)
 
       if (!person.birth_date) {
