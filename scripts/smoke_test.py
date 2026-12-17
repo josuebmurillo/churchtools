@@ -38,10 +38,19 @@ READS = [
     "/music/repertoires",
     "/music/repertoire-songs",
     "/multitracks/stems",
+    "/pdfs/pdfs",
+    "/security/invitations",
 ]
 
 # Deben rechazar a quien no tiene sesión.
-MUST_REQUIRE_AUTH = ["/people/people", "/ministries/ministries", "/music/songs"]
+MUST_REQUIRE_AUTH = [
+    "/people/people",
+    "/ministries/ministries",
+    "/music/songs",
+    "/pdfs/pdfs",
+    "/multitracks/stems",
+    "/security/invitations",
+]
 
 
 def call(method: str, url: str, token: str | None = None, payload: dict | None = None) -> tuple[int, object]:
