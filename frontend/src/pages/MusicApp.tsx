@@ -870,8 +870,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return [...ordered, ...remaining]
   }, [selectedRepertoire, repertoireSongs.data, songsById, setlistOrderOverrideIds])
 
+  // Referencia al armar un setlist: lo cantado en los últimos cultos (pasados y con canciones).
   const recentRepertoires = useMemo(() => {
-    return rehearsalCards
+    return pastRehearsalCards
       .filter((item) => item.repertoire)
       .map((item) => {
         const repertoire = item.repertoire as Repertoire
@@ -888,13 +889,33 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
           songs,
         }
       })
+      .filter((item) => item.songs.length > 0)
       .sort((a, b) => {
         const dateOrder = b.date.localeCompare(a.date)
         if (dateOrder !== 0) return dateOrder
         return b.id - a.id
       })
       .slice(0, 4)
-  }, [rehearsalCards, repertoireSongs.data, songsById])
+  }, [pastRehearsalCards, repertoireSongs.data, songsById])
+
+  // Selector de canciones del setlist: agrupado por estado (activas primero) y sin las que ya están.
+  const setlistSongOptionGroups = useMemo(() => {
+    const inSetlist = new Set(setlistEditorItems.map((item) => item.songId))
+    const order: Array<SongStatus | ''> = ['activa', 'en_implementacion', 'en_pausa', 'legado', 'archivada', '']
+    const groups = new Map<SongStatus | '', Song[]>(order.map((status) => [status, []]))
+    songs.data.forEach((song) => {
+      if (inSetlist.has(song.id)) return
+      const status = isSongStatus(song.status) ? song.status : ''
+      groups.get(status)?.push(song)
+    })
+    return order
+      .map((status) => ({
+        status,
+        label: status ? SONG_STATUS_LABELS[status] : 'Sin estado',
+        songs: (groups.get(status) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      }))
+      .filter((group) => group.songs.length > 0)
+  }, [songs.data, setlistEditorItems])
 
   const setlistSongs = useMemo(() => {
     return setlistEditorItems
@@ -3583,58 +3604,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               subtitle="Gestiona el setlist desde este panel y elige aquí mismo el culto o evento."
               className="module-panel--full"
             >
-              <div className="music-setlist-recent-card" role="region" aria-label="Repertorios recientes">
-                <div className="music-setlist-recent-card__header">
-                  <div>
-                    <h4>Últimos 4 repertorios</h4>
-                    <p>Referencia rápida de repertorios recientes y sus canciones antes de editar.</p>
-                  </div>
-                </div>
-
-                {recentRepertoires.length === 0 ? (
-                  <div className="table-row loading">Aún no hay repertorios para mostrar.</div>
-                ) : (
-                  <div className="music-setlist-recent-table-wrap">
-                    <table className="music-setlist-recent-table">
-                      <thead>
-                        <tr>
-                          <th>Evento</th>
-                          <th>Fecha</th>
-                          <th>Canciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recentRepertoires.map((item) => (
-                          <tr key={`recent-repertoire-${item.id}`}>
-                            <td>
-                              <div className="music-setlist-recent-event">
-                                <strong>{item.eventName}</strong>
-                                <span>Repertorio #{item.id}</span>
-                              </div>
-                            </td>
-                            <td>{formatShortDate(item.date)}</td>
-                            <td>
-                              {item.songs.length === 0 ? (
-                                <span className="muted">Sin canciones</span>
-                              ) : (
-                                <div className="music-setlist-recent-songs">
-                                  {item.songs.map((songName, index) => (
-                                    <span key={`recent-repertoire-${item.id}-song-${index}`} className="music-setlist-recent-song-chip">
-                                      {index + 1}. {songName}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              <label className="field">
+              <label className="field music-setlist-event-picker">
                 Culto / Evento a editar
                 <select
                   className="input"
@@ -3673,6 +3643,62 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 </select>
               </label>
 
+              <div className="music-setlist-recent-card" role="region" aria-label="Repertorios recientes">
+                <div className="music-setlist-recent-card__header">
+                  <div>
+                    <h4>Lo que se cantó en los últimos cultos</h4>
+                    <p>Para no repetir de más y mantener variedad al armar el próximo setlist.</p>
+                  </div>
+                </div>
+
+                {recentRepertoires.length === 0 ? (
+                  <div className="music-empty-state">
+                    <span>Todavía no hay cultos pasados con setlist.</span>
+                  </div>
+                ) : (
+                  <div className="music-setlist-recent-table-wrap">
+                    <table className="music-setlist-recent-table">
+                      <thead>
+                        <tr>
+                          <th>Evento</th>
+                          <th>Fecha</th>
+                          <th>Canciones</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {recentRepertoires.map((item) => (
+                          <tr key={`recent-repertoire-${item.id}`}>
+                            <td>
+                              <div className="music-setlist-recent-event">
+                                <strong>{item.eventName}</strong>
+                                {relativeDayLabel(item.date, todayKey) && (
+                                  <span>{relativeDayLabel(item.date, todayKey)}</span>
+                                )}
+                              </div>
+                            </td>
+                            <td>{formatShortDate(item.date)}</td>
+                            <td>
+                              {item.songs.length === 0 ? (
+                                <span className="muted">Sin canciones</span>
+                              ) : (
+                                <div className="music-setlist-recent-songs">
+                                  {item.songs.map((songName, index) => (
+                                    <span key={`recent-repertoire-${item.id}-song-${index}`} className="music-setlist-recent-song-chip">
+                                      {index + 1}. {songName}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+
               {!selectedRehearsal ? (
                 <div className="table-row loading">Selecciona un culto/evento para editar su setlist.</div>
               ) : !selectedRepertoire ? (
@@ -3693,10 +3719,16 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                           required
                         >
                           <option value="">Selecciona canción</option>
-                          {songs.data.map((song) => (
-                            <option key={`setlist-song-${song.id}`} value={song.id}>
-                              {song.name}
-                            </option>
+                          {setlistSongOptionGroups.map((group) => (
+                            <optgroup key={`setlist-song-group-${group.status || 'none'}`} label={`${group.label} (${group.songs.length})`}>
+                              {group.songs.map((song) => (
+                                <option key={`setlist-song-${song.id}`} value={song.id}>
+                                  {song.name}
+                                  {song.key ? ` · ${song.key}` : ''}
+                                  {song.version_artist || song.author ? ` — ${song.version_artist || song.author}` : ''}
+                                </option>
+                              ))}
+                            </optgroup>
                           ))}
                         </select>
                       </label>

@@ -1966,6 +1966,16 @@ nav button:hover {
   opacity: 0.72;
 }
 
+.music-setlist-event-picker {
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+.music-setlist-event-picker select {
+  font-weight: 500;
+  min-height: 42px;
+}
+
 .music-rehearsal-toggle {
   margin-top: 0.85rem;
   align-self: flex-start;
