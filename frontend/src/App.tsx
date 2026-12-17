@@ -9,9 +9,8 @@ const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
 const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as AppVariant
 
-const MusicAppWithProvider = withQueryClientProvider((props: any) => (
+const MusicAppWithProvider = withQueryClientProvider((props: { onLogout: () => void }) => (
   <Suspense fallback={<div className="loading">Cargando módulo de música…</div>}>
-    {/* eslint-disable-next-line react/jsx-props-no-spreading */}
     <LazyMusicApp {...props} />
   </Suspense>
 ))
@@ -20,10 +19,12 @@ const App = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return localStorage.getItem('auth') === 'true'
   })
-  const [isCheckingAccess, setIsCheckingAccess] = useState(false)
+  // Arranca en "validando" si hay sesión guardada; así el efecto no cambia el estado al iniciar.
+  const [isCheckingAccess, setIsCheckingAccess] = useState(() => localStorage.getItem('auth') === 'true')
 
   const handleLogin = () => {
     localStorage.setItem('auth', 'true')
+    setIsCheckingAccess(true)
     setIsAuthenticated(true)
   }
 
@@ -38,7 +39,6 @@ const App = () => {
   useEffect(() => {
     if (!isAuthenticated) return
     let isMounted = true
-    setIsCheckingAccess(true)
     fetchCurrentUser()
       .then((user) => {
         if (!isMounted) return

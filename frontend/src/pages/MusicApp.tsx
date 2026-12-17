@@ -11,7 +11,7 @@ import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
-import type { Event, EventSchedule, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
+import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import {
   buildCalendarDays,
   dateKeyOf,
@@ -150,7 +150,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     url: string;
     media_url?: string;
     format: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 
   const { data: multitrackStems = [] } = useQuery<MultitrackStem[]>({
@@ -189,7 +189,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         const container = document.getElementById(`waveform-${stem.id}`);
         if (container) {
           // Ajustar opciones según plataforma
-          let wsOptions: any = {
+          const wsOptions: Parameters<typeof WaveSurfer.create>[0] = {
             container,
             waveColor: '#a0aec0',
             progressColor: '#3182ce',
@@ -825,8 +825,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }, [songs.data])
 
   const stemsBySongId = useMemo(() => {
-    const map = new Map<number, any[]>()
-    multitrackStems.forEach((stem: any) => {
+    // Los stems llegan con la forma de la API (types/index); el tipo local solo describe la consulta.
+    const map = new Map<number, ApiMultitrackStem[]>()
+    multitrackStems.forEach((rawStem) => {
+      const stem = rawStem as unknown as ApiMultitrackStem
       const songId = typeof stem.song_id === 'number' ? stem.song_id : Number(stem.song_id)
       if (!Number.isFinite(songId)) return
       const current = map.get(songId) ?? []
@@ -1023,7 +1025,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       return sortedStems
     }
     const guideFormat = guide.content_type?.includes('mpeg') ? 'mp3' : 'wav'
-    const guideStem: MultitrackStem = {
+    const guideStem: ApiMultitrackStem = {
       id: -(practiceSong.songId + GUIDE_SYNTHETIC_STEM_OFFSET),
       song_id: practiceSong.songId,
       stem_name: 'Guia',
@@ -1038,11 +1040,11 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
   // Utilidad para filtrar stems activos (no error)
   function getActiveStems(): typeof currentSongStems {
-    return currentSongStems.filter((stem: any) => stemLoadStatusById[Number(stem.id)] !== 'error');
+    return currentSongStems.filter((stem) => stemLoadStatusById[Number(stem.id)] !== 'error');
   }
 
   const hasSoloEnabled = useMemo(
-    () => Object.values(stemMixerConfig ?? {}).some((item: any) => !!item && !!item.solo),
+    () => Object.values(stemMixerConfig ?? {}).some((item) => !!item && !!item.solo),
     [stemMixerConfig]
   )
 
@@ -1796,9 +1798,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       Object.entries(activeBufferSourceRefs.current).forEach(([id, src]) => {
         try {
           src.stop();
-          if (window) window.console && window.console.log && window.console.log('Stopped buffer source for stem', id);
+          console.log('Stopped buffer source for stem', id)
         } catch (e) {
-          if (window) window.console && window.console.warn && window.console.warn('Error stopping buffer source', id, e);
+          console.warn('Error stopping buffer source', id, e)
         }
       });
       activeBufferSourceRefs.current = {};

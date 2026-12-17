@@ -456,7 +456,7 @@ const AdminUsersPanel: React.FC = () => {
         permission_ids: form.permissionIds,
       })
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -479,7 +479,7 @@ const AdminUsersPanel: React.FC = () => {
         },
       })
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -490,7 +490,7 @@ const AdminUsersPanel: React.FC = () => {
     try {
       await deleteUser.mutateAsync(deleteTarget.id)
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -668,7 +668,9 @@ function parseError(err: unknown): string {
     try {
       const parsed = JSON.parse(err.message)
       if (parsed?.detail) return parsed.detail
-    } catch {}
+    } catch {
+      // No es JSON: se usa el mensaje tal cual.
+    }
     return err.message
   }
   return 'Error desconocido'
