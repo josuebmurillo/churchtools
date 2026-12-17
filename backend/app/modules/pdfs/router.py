@@ -10,11 +10,11 @@ from sqlalchemy import Column, DateTime, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.signed_urls import sign_path
 
 router = APIRouter()
 
 STORAGE_DIR = os.getenv("PDFS_STORAGE_DIR", "/data/pdfs")
-PUBLIC_BASE_PATH = os.getenv("PDFS_PUBLIC_BASE_PATH", "/pdfs")
 
 
 Base = declarative_base()
@@ -55,10 +55,8 @@ class PdfPublic(BaseModel):
 
 
 def build_file_url(pdf_id: int) -> str:
-    base = PUBLIC_BASE_PATH.rstrip("/")
-    if not base:
-        return f"/pdfs/{pdf_id}/file"
-    return f"{base}/pdfs/{pdf_id}/file"
+    # Firmada: el navegador abre el PDF en un iframe o pestaña nueva, sin encabezado Authorization.
+    return sign_path(f"/api/pdfs/pdfs/{pdf_id}/file")
 
 
 @router.get("/health")

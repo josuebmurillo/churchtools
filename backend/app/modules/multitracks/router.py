@@ -18,6 +18,7 @@ from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.signed_urls import sign_path
 
 from .audio_extractor import extract_guide_master_wav
 from .guide_analyzer import analyze_guide_audio
@@ -28,7 +29,6 @@ from .zip_handler import extract_zip_archive, list_audio_files_in_directory
 router = APIRouter()
 
 STORAGE_DIR = os.getenv("MULTITRACKS_STORAGE_DIR", "/data/multitracks")
-PUBLIC_BASE_PATH = os.getenv("MULTITRACKS_PUBLIC_BASE_PATH", "/multitracks")
 FFMPEG_BIN = os.getenv("MULTITRACKS_FFMPEG_BIN", "ffmpeg")
 WAVEFORM_BINS_DEFAULT = int(os.getenv("MULTITRACKS_WAVEFORM_BINS", "180"))
 WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "tiny")
@@ -137,19 +137,17 @@ class GuideAnalysisStatusPublic(BaseModel):
     detail: str | None = None
 
 
+# Firmadas: <audio>, WaveSurfer y el motor de ensayo cargan el audio por URL, sin encabezado Authorization.
 def build_stem_url(stem_id: int) -> str:
-    base = PUBLIC_BASE_PATH.rstrip("/")
-    return f"{base}/stems/{stem_id}/file"
+    return sign_path(f"/api/multitracks/stems/{stem_id}/file")
 
 
 def build_guide_url(song_id: int) -> str:
-    base = PUBLIC_BASE_PATH.rstrip("/")
-    return f"{base}/songs/{song_id}/guide/file"
+    return sign_path(f"/api/multitracks/songs/{song_id}/guide/file")
 
 
 def build_mix_url(song_id: int) -> str:
-    base = PUBLIC_BASE_PATH.rstrip("/")
-    return f"{base}/songs/{song_id}/mix/file"
+    return sign_path(f"/api/multitracks/songs/{song_id}/mix/file")
 
 
 def normalize_stem_name(filename: str) -> str:

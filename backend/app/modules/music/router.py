@@ -1,11 +1,12 @@
 from typing import Literal, Optional, get_args
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 from sqlalchemy import Column, Integer, String, Text, func, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.signed_urls import signed_pdf_url, strip_pdf_signature
 
 router = APIRouter()
 
@@ -99,6 +100,12 @@ class SongCreate(BaseModel):
     version_year: Optional[str] = None
     notes: Optional[str] = None
 
+    @field_validator("chord_chart_pdf_url")
+    @classmethod
+    def _store_pdf_without_signature(cls, value: Optional[str]) -> Optional[str]:
+        # La firma vence: se guarda solo la ruta del PDF propio.
+        return strip_pdf_signature(value)
+
 
 # Columnas añadidas después de la creación original de la tabla `songs`.
 # create_all no altera tablas existentes, así que se agregan aquí si faltan.
@@ -138,6 +145,11 @@ def ensure_song_columns() -> None:
 class Song(SongCreate):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("chord_chart_pdf_url")
+    def _sign_pdf(self, value: Optional[str]) -> Optional[str]:
+        # Al mostrarla, el PDF propio sale firmado para abrirlo sin token (iframe, pestaña nueva).
+        return signed_pdf_url(value)
 
 
 class RepertoireCreate(BaseModel):

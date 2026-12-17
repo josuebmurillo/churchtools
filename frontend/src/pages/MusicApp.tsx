@@ -10,7 +10,7 @@ import ModalPortal from '../components/ModalPortal'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import { useApiData } from '../hooks/useApiData'
-import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
+import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import {
   buildCalendarDays,
@@ -1181,7 +1181,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadStructureMarkers = async () => {
       retries += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/structure`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/structure`))
         if (response.status === 404) {
           if (!cancelled) {
             setStructureMarkersBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -1236,7 +1236,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     const pollStatus = async () => {
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${uploadingSongId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${uploadingSongId}/analysis-status`))
         if (!response.ok) {
           throw new Error('No se pudo cargar estado de analisis')
         }
@@ -1276,7 +1276,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     const loadEditorStatus = async () => {
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${editingSongId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${editingSongId}/analysis-status`))
         if (response.status === 404) {
           if (!cancelled) {
             setAnalysisStatusBySongId((previous) => ({ ...previous, [editingSongId]: null }))
@@ -1379,7 +1379,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadStatus = async () => {
       polls += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (response.status === 404) {
           if (!cancelled) {
             setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -1437,7 +1437,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadGuideAudio = async () => {
       retries += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/guide`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/guide`))
         if (response.status === 404) {
           if (!cancelled) {
             setGuideAudioBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -2381,7 +2381,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     formData.append('archive', file)
 
     try {
-      const response = await fetch(buildUrl('multitracks', '/upload'), {
+      const response = await authFetch(buildUrl('multitracks', '/upload'), {
         method: 'POST',
         body: formData,
       })
@@ -2391,7 +2391,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       }
       const payload = (await response.json()) as { total_stems?: number }
       try {
-        const statusResponse = await fetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
+        const statusResponse = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (statusResponse.ok) {
           const statusPayload = (await statusResponse.json()) as MultitrackAnalysisStatus
           setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: statusPayload }))
@@ -2564,7 +2564,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const handleDeleteSong = async (songId: number) => {
     setActionStatus(null)
     try {
-      await fetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
+      await authFetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
         method: 'DELETE',
       })
 
@@ -2602,7 +2602,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       const timeoutId = window.setTimeout(() => abortController.abort(), MULTITRACK_DELETE_TIMEOUT_MS)
       let response: Response
       try {
-        response = await fetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
+        response = await authFetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
           method: 'DELETE',
           signal: abortController.signal,
         })
@@ -2668,7 +2668,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       const formData = new FormData()
       formData.append('file', file)
 
-      const response = await fetch(buildUrl('pdfs', '/pdfs'), {
+      const response = await authFetch(buildUrl('pdfs', '/pdfs'), {
         method: 'POST',
         body: formData,
         signal: controller.signal,

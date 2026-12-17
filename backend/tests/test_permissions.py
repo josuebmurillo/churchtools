@@ -33,9 +33,10 @@ def test_health_of_every_module(client):
         assert response.status_code == 200, module
 
 
-def test_open_module_needs_no_token(client):
-    # pdfs y multitracks siguen públicos (el navegador carga audios y PDF por URL directa).
+def test_health_needs_no_token(client):
+    # pdfs y multitracks exigen sesión (sus archivos se abren con URL firmada); /health no.
     assert client.get("/api/pdfs/health").status_code == 200
+    assert client.get("/api/multitracks/health").status_code == 200
 
 
 def test_personal_data_modules_require_session(client):

@@ -107,6 +107,16 @@ export function clearAuthUser() {
   localStorage.removeItem('auth_user')
 }
 
+/** fetch con el token de sesión; devuelve la respuesta tal cual (para quien maneja status y cuerpo). */
+export const authFetch = (url: string, options: RequestInit = {}): Promise<Response> => {
+  const token = getAuthToken()
+  const headers = new Headers(options.headers || {})
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  return fetch(url, { ...options, headers })
+}
+
 export const fetchJson = async <T,>(url: string, options: RequestInit = {}): Promise<T> => {
   const token = getAuthToken()
   const headers = new Headers(options.headers || {})

@@ -7,6 +7,8 @@ de un módulo puede exigir un permiso concreto. La ruta se evalúa relativa al m
 
 from fastapi import Header, HTTPException, Request
 
+from app.core.signed_urls import accepts_signature, has_valid_signature
+
 PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
     "ministries": {"*": "admin:ministerios"},
     "calendar": {"*": "admin:calendario"},
@@ -47,9 +49,17 @@ def read_alternatives(module: str, relative_path: str, method: str) -> frozenset
     return frozenset()
 
 
-# Módulos con datos personales: no exigen un permiso concreto, pero sí una sesión válida.
-# (pdfs y multitracks siguen públicos: el navegador carga sus audios y PDF por URL, sin token.)
-SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms"})
+# Módulos que no exigen un permiso concreto para leer, pero sí una sesión válida:
+# datos personales (people, groups, comms) y archivos de música (pdfs, multitracks).
+# Los archivos en sí (audio, PDF) también se pueden abrir con una URL firmada que entrega la API:
+# ver app/core/signed_urls.py.
+SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms", "pdfs", "multitracks"})
+
+# Subir o borrar PDF y multipistas: solo quien edita canciones.
+WRITE_PERMISSIONS: dict[str, str] = {
+    "pdfs": "music:canciones",
+    "multitracks": "music:canciones",
+}
 
 
 def requires_session(module: str, relative_path: str) -> bool:
@@ -75,7 +85,16 @@ def module_guard(module: str):
 
     def guard(request: Request, authorization: str | None = Header(default=None)) -> None:
         relative_path = request.url.path[len(f"/api/{module}") :] or "/"
+        # Archivos de audio/PDF: una URL firmada vigente basta (el navegador no envía el token).
+        if (
+            request.method in ("GET", "HEAD")
+            and accepts_signature(module, relative_path)
+            and has_valid_signature(request.url.path, request.url.query)
+        ):
+            return
         permission = required_permission(module, relative_path)
+        if permission is None and request.method not in ("GET", "HEAD") and relative_path != "/health":
+            permission = WRITE_PERMISSIONS.get(module)
         if permission is None and not requires_session(module, relative_path):
             return
         if not authorization:
