@@ -548,7 +548,7 @@ class DemoDataManager:
         for event in worship_events[:18]:
             event_dt = datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:%S") if event["date"].endswith(":00") else datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:00")
             for role in self.random.sample(volunteer_roles, k=3):
-                start = event_dt.replace(hour=17, minute=30)
+                start = event_dt - timedelta(minutes=60)  # servidores llegan 1 h antes
                 end = start + timedelta(hours=2)
                 shift = self._request(
                     "POST",
@@ -599,8 +599,8 @@ class DemoDataManager:
         reservations = 0
         for event in events[:30]:
             event_dt = datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:%S") if event["date"].endswith(":00") else datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:00")
-            start = event_dt.replace(hour=18, minute=0)
-            end = start + timedelta(hours=2)
+            start = event_dt - timedelta(minutes=30)  # el espacio se reserva desde 30 min antes
+            end = event_dt + timedelta(hours=2)
             facility = facilities[event["id"] % len(facilities)]
             self._request(
                 "POST",
