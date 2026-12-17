@@ -8,7 +8,7 @@ Fecha: 2026-03-03
 - 768x1024
 - 1024x1366
 
-## Estado por módulo
+## Estado por sección
 
 ### Global Layout
 - ✅ Sidebar sticky y scrollable en móvil.

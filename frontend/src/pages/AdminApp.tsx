@@ -23,7 +23,6 @@ import MinistriesPanel from '../components/MinistriesPanel'
 import MetricsPanel from '../components/MetricsPanel'
 import Panel from '../components/Panel'
 import TrackingPanel from '../components/TrackingPanel'
-import VolunteersPanel from '../components/VolunteersPanel'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import { buildCalendarDays, buildCalendarItemsByDate } from '../utils/calendar'
@@ -162,9 +161,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
   const [ministryForm, setMinistryForm] = useState({ name: '', description: '', parent_id: '' })
   const [teamForm, setTeamForm] = useState({ name: '', ministry_id: '', description: '' })
   const [ministryRoleForm, setMinistryRoleForm] = useState({ name: '', level: '', ministry_id: '' })
-  const [editingVolunteerRoleId, setEditingVolunteerRoleId] = useState<number | null>(null)
-  const [ministryRoleFilterId, setMinistryRoleFilterId] = useState('')
-  const [volunteerMinistryRoleFilterId, setVolunteerMinistryRoleFilterId] = useState('')
   const [actionStatus, setActionStatus] = useState<string | null>(null)
   const [calendarMonth, setCalendarMonth] = useState(() => new Date())
   const [calendarEventForm, setCalendarEventForm] = useState({
@@ -189,12 +185,11 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
   const [reservationEndTime, setReservationEndTime] = useState('')
   const [responsableName, setResponsableName] = useState('')
   const [editingMinistryId, setEditingMinistryId] = useState<number | null>(null)
-  const [editingMinistryName, setEditingMinistryName] = useState('')
-  const [editingMinistryParentId, setEditingMinistryParentId] = useState('')
+  // const [editingMinistryName, setEditingMinistryName] = useState('')
+  // const [editingMinistryParentId, setEditingMinistryParentId] = useState('')
   const [ministryDeleteTarget, setMinistryDeleteTarget] = useState<Ministry | null>(null)
   const [ministryDeletePreview, setMinistryDeletePreview] = useState<MinistryDeletePreview | null>(null)
   const [isDeletingMinistry, setIsDeletingMinistry] = useState(false)
-  const [teamFilterMinistryId, setTeamFilterMinistryId] = useState('')
   const [activeMapMinistryId, setActiveMapMinistryId] = useState<number | null>(null)
   const [trackingSearch, setTrackingSearch] = useState('')
   const [consejeriaSearch, setConsejeriaSearch] = useState('')
@@ -206,13 +201,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     motivo: '',
     observaciones: '',
     estado: 'abierta',
-  })
-  const [assignmentSearch, setAssignmentSearch] = useState('')
-  const [assignmentForm, setAssignmentForm] = useState({
-    person_id: '',
-    ministry_id: '',
-    team_id: '',
-    role_id: '',
   })
   const currentUser = getAuthUser()
   const allowedSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
@@ -287,12 +275,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     return map
   }, [musicRepertoires.data, musicRepertoireSongs.data, musicSongsById])
 
-  const filteredAssignmentPeople = useMemo(() => {
-    const query = assignmentSearch.trim().toLowerCase()
-    if (!query) return people.data
-    return people.data.filter((person) => person.name.toLowerCase().includes(query))
-  }, [people.data, assignmentSearch])
-
   const facilitiesById = useMemo(() => {
     const map = new Map<number, Facility>()
     facilities.data.forEach((facility) => map.set(facility.id, facility))
@@ -366,32 +348,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       ],
     }
   }, [ministries.data, volunteersByMinistry])
-
-  const teamsByMinistry = useMemo(() => {
-    const map = new Map<number, Team[]>()
-    teams.data.forEach((team) => {
-      const ministryId = team.ministry_id
-      if (!ministryId) return
-      if (!map.has(ministryId)) {
-        map.set(ministryId, [])
-      }
-      map.get(ministryId)?.push(team)
-    })
-    return map
-  }, [teams.data])
-
-  const rolesByMinistry = useMemo(() => {
-    const map = new Map<number, TeamRole[]>()
-    teamRoles.data.forEach((role) => {
-      const ministryId = role.ministry_id
-      if (!ministryId) return
-      if (!map.has(ministryId)) {
-        map.set(ministryId, [])
-      }
-      map.get(ministryId)?.push(role)
-    })
-    return map
-  }, [teamRoles.data])
 
   const peopleTrackingRows = useMemo(() => {
     return people.data.map((person) => {
@@ -738,39 +694,39 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     }
   }
 
-  const handleStartEditMinistry = (ministry: Ministry) => {
-    setEditingMinistryId(ministry.id)
-    setEditingMinistryName(ministry.name)
-    setEditingMinistryParentId(ministry.parent_id ? String(ministry.parent_id) : '')
-  }
+  // const handleStartEditMinistry = (ministry: Ministry) => {
+  //   setEditingMinistryId(ministry.id)
+  //   setEditingMinistryName(ministry.name)
+  //   setEditingMinistryParentId(ministry.parent_id ? String(ministry.parent_id) : '')
+  // }
 
-  const handleCancelEditMinistry = () => {
-    setEditingMinistryId(null)
-    setEditingMinistryName('')
-    setEditingMinistryParentId('')
-  }
+  // const handleCancelEditMinistry = () => {
+  //   setEditingMinistryId(null)
+  //   setEditingMinistryName('')
+  //   setEditingMinistryParentId('')
+  // }
 
-  const handleSaveMinistryName = async (ministry: Ministry) => {
-    setActionStatus(null)
-    try {
-      await fetchJson(buildUrl('ministries', `/ministries/${ministry.id}`), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: editingMinistryName,
-          description: ministry.description ?? null,
-          parent_id: editingMinistryParentId ? Number(editingMinistryParentId) : null,
-        }),
-      })
-      setEditingMinistryId(null)
-      setEditingMinistryName('')
-      setEditingMinistryParentId('')
-      ministries.refresh()
-      setActionStatus('Ministerio actualizado')
-    } catch (err) {
-      setActionStatus(err instanceof Error ? err.message : 'Error actualizando ministerio')
-    }
-  }
+  // const handleSaveMinistryName = async (ministry: Ministry) => {
+  //   setActionStatus(null)
+  //   try {
+  //     await fetchJson(buildUrl('ministries', `/ministries/${ministry.id}`), {
+  //       method: 'PUT',
+  //       headers: { 'Content-Type': 'application/json' },
+  //       body: JSON.stringify({
+  //         name: editingMinistryName,
+  //         description: ministry.description ?? null,
+  //         parent_id: editingMinistryParentId ? Number(editingMinistryParentId) : null,
+  //       }),
+  //     })
+  //     setEditingMinistryId(null)
+  //     setEditingMinistryName('')
+  //     setEditingMinistryParentId('')
+  //     ministries.refresh()
+  //     setActionStatus('Ministerio actualizado')
+  //   } catch (err) {
+  //     setActionStatus(err instanceof Error ? err.message : 'Error actualizando ministerio')
+  //   }
+  // }
 
   const handleDeleteMinistry = async (ministry: Ministry) => {
     setActionStatus(null)
@@ -807,8 +763,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
       if (editingMinistryId === ministryDeleteTarget.id) {
         setEditingMinistryId(null)
-        setEditingMinistryName('')
-        setEditingMinistryParentId('')
+        // setEditingMinistryName('')
+        // setEditingMinistryParentId('')
       }
 
       setMinistryDeleteTarget(null)
@@ -1043,13 +999,13 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     setReservationEndTime('11:00')
   }
 
-  const handleCreateTeam = async (event: FormEvent) => {
+  const handleCreateTeam = async (event: FormEvent<HTMLFormElement>, ministryId?: number) => {
     event.preventDefault()
     setActionStatus(null)
     try {
       await postJson(buildUrl('ministries', '/teams'), {
         name: teamForm.name,
-        ministry_id: teamForm.ministry_id ? Number(teamForm.ministry_id) : null,
+        ministry_id: teamForm.ministry_id ? Number(teamForm.ministry_id) : ministryId,
         description: teamForm.description || null,
       })
       setTeamForm({ name: '', ministry_id: '', description: '' })
@@ -1060,78 +1016,21 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     }
   }
 
-  const handleCreateMinistryRole = async (event: FormEvent) => {
+  const handleCreateMinistryRole = async (event: FormEvent<HTMLFormElement>, ministryId?: number) => {
     event.preventDefault()
     setActionStatus(null)
     try {
       const payload = {
         name: ministryRoleForm.name,
         level: ministryRoleForm.level ? Number(ministryRoleForm.level) : null,
-        ministry_id: Number(ministryRoleForm.ministry_id),
+        ministry_id: ministryRoleForm.ministry_id ? Number(ministryRoleForm.ministry_id) : ministryId,
       }
-      if (editingVolunteerRoleId) {
-        await fetchJson(buildUrl('ministries', `/team-roles/${editingVolunteerRoleId}`), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-      } else {
-        await postJson(buildUrl('ministries', '/team-roles'), payload)
-      }
+      await postJson(buildUrl('ministries', '/team-roles'), payload)
       setMinistryRoleForm({ name: '', level: '', ministry_id: '' })
-      setEditingVolunteerRoleId(null)
       teamRoles.refresh()
-      setActionStatus(editingVolunteerRoleId ? 'Rol del ministerio actualizado' : 'Rol del ministerio creado')
+      setActionStatus('Rol del ministerio creado')
     } catch (err) {
       setActionStatus(err instanceof Error ? err.message : 'Error guardando rol')
-    }
-  }
-
-  const handleStartEditVolunteerRole = (role: TeamRole) => {
-    setEditingVolunteerRoleId(role.id)
-    setMinistryRoleForm({
-      name: role.name,
-      level: role.level ? String(role.level) : '',
-      ministry_id: role.ministry_id ? String(role.ministry_id) : '',
-    })
-  }
-
-  const handleCancelEditVolunteerRole = () => {
-    setEditingVolunteerRoleId(null)
-    setMinistryRoleForm({ name: '', level: '', ministry_id: '' })
-  }
-
-  const handleDeleteVolunteerRole = async (roleId: number) => {
-    setActionStatus(null)
-    try {
-      await fetchJson(buildUrl('ministries', `/team-roles/${roleId}`), { method: 'DELETE' })
-      if (editingVolunteerRoleId === roleId) {
-        setEditingVolunteerRoleId(null)
-        setMinistryRoleForm({ name: '', level: '', ministry_id: '' })
-      }
-      teamRoles.refresh()
-      setActionStatus('Rol eliminado')
-    } catch (err) {
-      setActionStatus(err instanceof Error ? err.message : 'Error eliminando rol')
-    }
-  }
-
-  const handleAssignMember = async (event: FormEvent) => {
-    event.preventDefault()
-    setActionStatus(null)
-    try {
-      await postJson(buildUrl('ministries', '/team-members'), {
-        person_id: Number(assignmentForm.person_id),
-        team_id: Number(assignmentForm.team_id),
-        role_id: assignmentForm.role_id ? Number(assignmentForm.role_id) : null,
-        fecha_ingreso: new Date().toISOString().slice(0, 10),
-        estado: 'activo',
-      })
-      setAssignmentForm({ person_id: '', ministry_id: '', team_id: '', role_id: '' })
-      teamMembers.refresh()
-      setActionStatus('Miembro asignado al equipo')
-    } catch (err) {
-      setActionStatus(err instanceof Error ? err.message : 'Error asignando miembro')
     }
   }
 
@@ -1218,18 +1117,13 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             ministriesLoading={ministries.loading}
             ministriesError={ministries.error}
             teams={teams.data}
-            teamsLoading={teams.loading}
-            teamsError={teams.error}
             teamRoles={teamRoles.data}
-            ministriesById={ministriesById}
-            editingMinistryId={editingMinistryId}
-            editingMinistryName={editingMinistryName}
-            editingMinistryParentId={editingMinistryParentId}
-            setEditingMinistryName={setEditingMinistryName}
-            setEditingMinistryParentId={setEditingMinistryParentId}
-            handleStartEditMinistry={handleStartEditMinistry}
-            handleSaveMinistryName={handleSaveMinistryName}
-            handleCancelEditMinistry={handleCancelEditMinistry}
+            teamMembers={teamMembers.data}
+            people={people.data}
+            teamsById={teamsById}
+            rolesById={rolesById}
+            peopleById={peopleById}
+            membersByTeam={membersByTeam}
             handleDeleteMinistry={handleDeleteMinistry}
             ministryForm={ministryForm}
             setMinistryForm={setMinistryForm}
@@ -1237,10 +1131,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             setTeamForm={setTeamForm}
             ministryRoleForm={ministryRoleForm}
             setMinistryRoleForm={setMinistryRoleForm}
-            ministryRoleFilterId={ministryRoleFilterId}
-            setMinistryRoleFilterId={setMinistryRoleFilterId}
-            teamFilterMinistryId={teamFilterMinistryId}
-            setTeamFilterMinistryId={setTeamFilterMinistryId}
             handleCreateMinistry={handleCreateMinistry}
             handleCreateTeam={handleCreateTeam}
             handleCreateMinistryRole={handleCreateMinistryRole}
@@ -1277,41 +1167,6 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
               </div>
             </div>
           </div>
-        )}
-
-        {allowedSections.includes('voluntarios') && activeSection === 'voluntarios' && (
-          <VolunteersPanel
-            teamMembersCount={teamMembers.data.length}
-            volunteersByMinistrySize={volunteersByMinistry.size}
-            rolesAverage={
-              ministries.data.length
-                ? Math.round((teamRoles.data.length / ministries.data.length) * 10) / 10
-                : 0
-            }
-            volunteersByMinistryChart={volunteersByMinistryChart}
-            assignmentSearch={assignmentSearch}
-            setAssignmentSearch={setAssignmentSearch}
-            assignmentForm={assignmentForm}
-            setAssignmentForm={setAssignmentForm}
-            filteredAssignmentPeople={filteredAssignmentPeople}
-            teamsByMinistry={teamsByMinistry}
-            rolesByMinistry={rolesByMinistry}
-            handleAssignMember={handleAssignMember}
-            ministries={ministries.data}
-            ministryRoleForm={ministryRoleForm}
-            setMinistryRoleForm={setMinistryRoleForm}
-            handleCreateMinistryRole={handleCreateMinistryRole}
-            editingVolunteerRoleId={editingVolunteerRoleId}
-            handleStartEditVolunteerRole={handleStartEditVolunteerRole}
-            handleCancelEditVolunteerRole={handleCancelEditVolunteerRole}
-            handleDeleteVolunteerRole={handleDeleteVolunteerRole}
-            volunteerMinistryRoleFilterId={volunteerMinistryRoleFilterId}
-            setVolunteerMinistryRoleFilterId={setVolunteerMinistryRoleFilterId}
-            teamRoles={teamRoles.data}
-            teamRolesLoading={teamRoles.loading}
-            teamRolesError={teamRoles.error}
-            ministriesById={ministriesById}
-          />
         )}
 
         {allowedSections.includes('seguimiento') && activeSection === 'seguimiento' && (

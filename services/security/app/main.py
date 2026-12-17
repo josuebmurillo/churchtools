@@ -140,13 +140,19 @@ def on_startup():
             .first()
         )
         if bootstrap_admin:
-            role_link = (
-                db.query(UserRoleModel)
-                .filter_by(user_id=bootstrap_admin.id, role_id=role_map["admin"].id)
-                .first()
-            )
-            if not role_link:
-                db.add(UserRoleModel(user_id=bootstrap_admin.id, role_id=role_map["admin"].id))
+            bootstrap_role_ids = [role_map["admin"].id, role_map["music"].id]
+            existing_bootstrap_roles = {
+                role_link.role_id
+                for role_link in db.query(UserRoleModel).filter_by(user_id=bootstrap_admin.id).all()
+            }
+            missing_bootstrap_roles = [
+                role_id for role_id in bootstrap_role_ids if role_id not in existing_bootstrap_roles
+            ]
+            if missing_bootstrap_roles:
+                db.add_all(
+                    UserRoleModel(user_id=bootstrap_admin.id, role_id=role_id)
+                    for role_id in missing_bootstrap_roles
+                )
                 db.commit()
             current_permission_ids = {
                 link.permission_id
@@ -236,6 +242,16 @@ def get_user_roles(db, user_id: int) -> list[RoleModel]:
     )
 
 
+def get_role_permissions(db, role_id: int) -> list[PermissionModel]:
+    return (
+        db.query(PermissionModel)
+        .join(RolePermissionModel, RolePermissionModel.permission_id == PermissionModel.id)
+        .filter(RolePermissionModel.role_id == role_id)
+        .order_by(PermissionModel.name.asc())
+        .all()
+    )
+
+
 def validate_role_ids(db, role_ids: list[int]) -> list[int]:
     unique_role_ids = list(dict.fromkeys(role_ids))
     if not unique_role_ids:
@@ -279,13 +295,26 @@ def sync_user_permissions(db, user_id: int, permission_ids: list[int]) -> None:
 
 def build_user_public(db, user: UserModel) -> dict:
     roles = get_user_roles(db, user.id)
-    permissions = (
+    direct_permissions = (
         db.query(PermissionModel)
         .join(UserPermissionModel, UserPermissionModel.permission_id == PermissionModel.id)
         .filter(UserPermissionModel.user_id == user.id)
         .order_by(PermissionModel.name.asc())
         .all()
     )
+    role_permissions: list[PermissionModel] = []
+    if roles:
+        role_ids = [role.id for role in roles]
+        role_permissions = (
+            db.query(PermissionModel)
+            .join(RolePermissionModel, RolePermissionModel.permission_id == PermissionModel.id)
+            .filter(RolePermissionModel.role_id.in_(role_ids))
+            .order_by(PermissionModel.name.asc())
+            .all()
+        )
+    permissions_by_id: dict[int, PermissionModel] = {permission.id: permission for permission in direct_permissions}
+    for permission in role_permissions:
+        permissions_by_id.setdefault(permission.id, permission)
     return {
         "id": user.id,
         "person_id": user.person_id,
@@ -293,7 +322,7 @@ def build_user_public(db, user: UserModel) -> dict:
         "email": user.email,
         "active": user.active,
         "roles": roles,
-        "permissions": permissions,
+        "permissions": list(sorted(permissions_by_id.values(), key=lambda permission: permission.name.lower())),
     }
 
 
@@ -511,6 +540,15 @@ def list_permissions(current_user: UserModel = Depends(get_admin_user)):
         return db.query(PermissionModel).order_by(PermissionModel.name.asc()).all()
 
 
+@app.get("/roles/{role_id}/permissions")
+def list_role_permissions(role_id: int, current_user: UserModel = Depends(get_admin_user)):
+    with SessionLocal() as db:
+        role = db.get(RoleModel, role_id)
+        if not role:
+            raise HTTPException(status_code=404, detail="Role not found")
+        return get_role_permissions(db, role_id)
+
+
 @app.post("/permissions", response_model=Permission)
 def create_permission(payload: PermissionCreate, current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
@@ -587,6 +625,9 @@ def add_role_permission(role_id: int, permission_id: int, current_user: UserMode
         permission = db.get(PermissionModel, permission_id)
         if not role or not permission:
             raise HTTPException(status_code=404, detail="Role or permission not found")
+        existing = db.query(RolePermissionModel).filter_by(role_id=role_id, permission_id=permission_id).first()
+        if existing:
+            return {"added": True, "role_id": role_id, "permission_id": permission_id}
         link = RolePermissionModel(role_id=role_id, permission_id=permission_id)
         db.add(link)
         db.commit()

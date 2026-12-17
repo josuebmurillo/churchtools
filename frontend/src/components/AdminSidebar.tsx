@@ -4,7 +4,6 @@ type Section =
   | 'resumen'
   | 'usuarios'
   | 'ministerios'
-  | 'voluntarios'
   | 'seguimiento'
   | 'consejerias'
   | 'calendario'
@@ -36,7 +35,6 @@ const AdminSidebar = ({ activeSection, visibleSections, setActiveSection, onLogo
     { key: 'resumen', label: 'Resumen' },
     { key: 'usuarios', label: 'Usuarios' },
     { key: 'ministerios', label: 'Ministerios' },
-    { key: 'voluntarios', label: 'Voluntarios' },
     { key: 'seguimiento', label: 'Seguimiento' },
     { key: 'consejerias', label: 'Consejerías' },
     { key: 'calendario', label: 'Calendario' },

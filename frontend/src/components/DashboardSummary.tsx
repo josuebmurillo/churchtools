@@ -12,7 +12,7 @@ type DashboardSummaryProps = {
   facilitiesById: Map<number, Facility>
   ministriesById: Map<number, Ministry>
   eventsWithoutReservation: Event[]
-  onNavigate: (section: 'calendario' | 'ministerios' | 'voluntarios' | 'mapa') => void
+  onNavigate: (section: 'calendario' | 'ministerios' | 'mapa') => void
 }
 
 const DashboardSummary = ({
@@ -127,9 +127,6 @@ const DashboardSummary = ({
           </button>
           <button className="action-button" type="button" onClick={() => onNavigate('ministerios')}>
             Gestionar ministerios
-          </button>
-          <button className="action-button" type="button" onClick={() => onNavigate('voluntarios')}>
-            Ver voluntarios
           </button>
           <button className="action-button" type="button" onClick={() => onNavigate('mapa')}>
             Mapa de iglesia

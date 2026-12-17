@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Consejeria, Person } from '../types'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
+import ConsejeriaDetailModal from './ConsejeriaDetailModal'
 
 type ConsejeriaForm = {
   id: string
@@ -47,6 +48,8 @@ const ConsejeriaPanel = ({
   handleCloseConsejeria,
   handleCancelConsejeriaEdit,
 }: ConsejeriaPanelProps) => {
+  const [selectedConsejeria, setSelectedConsejeria] = useState<Consejeria | null>(null)
+
   const filteredRows = useMemo(() => {
     const rows = consejerias.map((item) => ({
       id: item.id,
@@ -58,18 +61,22 @@ const ConsejeriaPanel = ({
       estado: item.estado ?? '—',
       observaciones: item.observaciones ?? '—',
       actions: '',
+      _original: item,
     }))
     const query = consejeriaSearch.trim().toLowerCase()
     if (!query) return rows
     return rows.filter((row) =>
-      Object.values(row).some((value) => String(value).toLowerCase().includes(query))
+      Object.values(row).some((value) => {
+        if (typeof value === 'object') return false
+        return String(value).toLowerCase().includes(query)
+      })
     )
   }, [consejerias, peopleById, consejeriaSearch])
 
   return (
     <section className="section-grid">
       <Panel
-        title="Registro de consejerías"
+        title="Registro de Consejerías"
         subtitle="Registra casos y da seguimiento por solicitante y consejero."
       >
         <form className="form" onSubmit={handleCreateConsejeria}>
@@ -169,7 +176,7 @@ const ConsejeriaPanel = ({
         </form>
       </Panel>
 
-      <Panel title="Seguimiento de consejerías" subtitle="Busca y filtra por persona, motivo o estado.">
+      <Panel title="Seguimiento de Consejerías" subtitle="Busca y filtra por persona, motivo o estado.">
         <label className="field">
           Buscar consejería
           <input
@@ -187,28 +194,17 @@ const ConsejeriaPanel = ({
             { key: 'consejero', label: 'Consejero' },
             { key: 'motivo', label: 'Motivo' },
             { key: 'estado', label: 'Estado' },
-            { key: 'observaciones', label: 'Observaciones' },
             {
               key: 'actions',
               label: 'Acciones',
               render: (_, row) => (
-                <div className="row-actions">
-                  <button
-                    className="action-button ghost"
-                    type="button"
-                    onClick={() => handleStartEditConsejeria(Number(row.id))}
-                  >
-                    Editar
-                  </button>
-                  <button
-                    className="action-button"
-                    type="button"
-                    onClick={() => handleCloseConsejeria(Number(row.id))}
-                    disabled={String(row.estado).toLowerCase() === 'cerrada'}
-                  >
-                    {String(row.estado).toLowerCase() === 'cerrada' ? 'Cerrada' : 'Cerrar'}
-                  </button>
-                </div>
+                <button
+                  className="action-button ghost"
+                  type="button"
+                  onClick={() => setSelectedConsejeria((row as any)._original)}
+                >
+                  Ver detalle
+                </button>
               ),
             },
           ]}
@@ -217,6 +213,31 @@ const ConsejeriaPanel = ({
           emptyMessage={consejeriasError ?? 'No hay consejerías registradas.'}
         />
       </Panel>
+
+      {/* Modal para detalles de consejería */}
+      <ConsejeriaDetailModal
+        isOpen={selectedConsejeria !== null}
+        consejeria={selectedConsejeria}
+        solicitanteName={
+          selectedConsejeria
+            ? peopleById.get(selectedConsejeria.solicitante_person_id)?.name ?? 'Desconocido'
+            : ''
+        }
+        consejeroName={
+          selectedConsejeria
+            ? peopleById.get(selectedConsejeria.consejero_person_id)?.name ?? 'Desconocido'
+            : ''
+        }
+        onClose={() => setSelectedConsejeria(null)}
+        onEdit={(id) => {
+          handleStartEditConsejeria(id)
+          setSelectedConsejeria(null)
+        }}
+        onClose_Action={(id) => {
+          handleCloseConsejeria(id)
+          setSelectedConsejeria(null)
+        }}
+      />
     </section>
   )
 }

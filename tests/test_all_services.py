@@ -22,6 +22,7 @@ def module_variant_for_role(role_name: str) -> str | None:
         return "admin"
     if normalized in {"music", "musica", "musicos"}:
         return "music"
+    # volunteers role still exists in backend but is not a frontend variant
     if normalized in {"volunteers", "volunteer", "voluntario", "voluntarios"}:
         return "volunteers"
     return None
@@ -118,13 +119,14 @@ class TestSecurity:
         resp = raw(8009, "/roles", headers={"Authorization": f"Bearer {admin_token}"})
         assert resp.status_code == 200, resp.text
         module_variants = {module_variant_for_role(role["name"]) for role in resp.json()}
-        assert {"admin", "music", "volunteers"}.issubset(module_variants)
+        # admin and music are active frontend variants; volunteers role exists in backend but has no frontend app
+        assert {"admin", "music"}.issubset(module_variants)
 
     def test_permissions_seeded_for_modules(self, admin_token: str):
         resp = raw(8009, "/permissions", headers={"Authorization": f"Bearer {admin_token}"})
         assert resp.status_code == 200, resp.text
         permission_names = {permission_key(permission["name"]) for permission in resp.json()}
-        assert {"admin:ministerios", "music:ensayo", "volunteers:turnos"}.issubset(permission_names)
+        assert {"admin:ministerios", "music:ensayo", "music:general", "music:setlist", "music:canciones"}.issubset(permission_names)
 
     def test_login_valid(self, admin_token: str):
         assert len(admin_token) > 20
@@ -228,15 +230,81 @@ class TestSecurity:
             "email": f"modules_{uid}@test.com",
             "password": "TestPass123!",
             "active": True,
-            "role_ids": [roles["music"], roles["volunteers"]],
-            "permission_ids": [permissions["music:ensayo"], permissions["volunteers:turnos"]],
+            "role_ids": [roles["music"]],
+            "permission_ids": [permissions["music:ensayo"], permissions["music:setlist"]],
         }
         create_resp = raw(8009, "/users", method="POST", headers=admin_headers, json=create_payload)
         assert create_resp.status_code == 200, create_resp.text
         created_user = create_resp.json()
         created_role_names = {module_variant_for_role(role["name"]) for role in created_user["roles"]}
-        assert created_role_names == {"music", "volunteers"}
-        assert {permission_key(permission["name"]) for permission in created_user["permissions"]} == {"music:ensayo", "volunteers:turnos"}
+        assert created_role_names == {"music"}
+        assert {permission_key(permission["name"]) for permission in created_user["permissions"]} == {"music:ensayo", "music:setlist"}
+
+    def test_music_role_permissions_flow_updates_module_access(self, admin_token: str):
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        roles_resp = raw(8009, "/roles", headers=admin_headers)
+        assert roles_resp.status_code == 200, roles_resp.text
+        roles = {module_variant_for_role(role["name"]): role["id"] for role in roles_resp.json() if module_variant_for_role(role["name"])}
+
+        permissions_resp = raw(8009, "/permissions", headers=admin_headers)
+        assert permissions_resp.status_code == 200, permissions_resp.text
+        permissions = {permission_key(permission["name"]): permission["id"] for permission in permissions_resp.json()}
+
+        music_role_id = roles["music"]
+        music_permission_id = permissions["music:general"]
+        created_user_id: int | None = None
+        user_email = f"music-role-{uuid4().hex[:8]}@test.com"
+
+        try:
+            add_role_resp = raw(
+                8009,
+                f"/roles/{music_role_id}/permissions/{music_permission_id}",
+                method="POST",
+                headers=admin_headers,
+            )
+            assert add_role_resp.status_code == 200, add_role_resp.text
+
+            role_permissions_resp = raw(8009, f"/roles/{music_role_id}/permissions", headers=admin_headers)
+            assert role_permissions_resp.status_code == 200, role_permissions_resp.text
+            assert "music:general" in {permission_key(permission["name"]) for permission in role_permissions_resp.json()}
+
+            create_resp = raw(
+                8009,
+                "/users",
+                method="POST",
+                headers=admin_headers,
+                json={
+                    "username": f"musicrole_{uuid4().hex[:8]}",
+                    "email": user_email,
+                    "password": "TestPass123!",
+                    "active": True,
+                    "role_ids": [music_role_id],
+                    "permission_ids": [],
+                },
+            )
+            assert create_resp.status_code == 200, create_resp.text
+            created_user = create_resp.json()
+            created_user_id = created_user["id"]
+            assert {permission_key(permission["name"]) for permission in created_user["permissions"]} == {"music:general"}
+
+            login_resp = httpx.post(
+                f"{AUTH_URL}/auth/login",
+                json={"identifier": user_email, "password": "TestPass123!"},
+                timeout=10,
+            )
+            assert login_resp.status_code == 200, login_resp.text
+            me_resp = raw(8009, "/auth/me", headers={"Authorization": f"Bearer {login_resp.json()['access_token']}"})
+            assert me_resp.status_code == 200, me_resp.text
+            assert "music:general" in {permission_key(permission["name"]) for permission in me_resp.json()["permissions"]}
+        finally:
+            raw(
+                8009,
+                f"/roles/{music_role_id}/permissions/{music_permission_id}",
+                method="DELETE",
+                headers=admin_headers,
+            )
+            if created_user_id is not None:
+                raw(8009, f"/users/{created_user_id}", method="DELETE", headers=admin_headers)
 
         login_resp = raw(
             8009,
@@ -248,8 +316,8 @@ class TestSecurity:
         user_token = login_resp.json()["access_token"]
         me_resp = raw(8009, "/auth/me", headers={"Authorization": f"Bearer {user_token}"})
         assert me_resp.status_code == 200, me_resp.text
-        assert {module_variant_for_role(role["name"]) for role in me_resp.json()["roles"]} == {"music", "volunteers"}
-        assert {permission_key(permission["name"]) for permission in me_resp.json()["permissions"]} == {"music:ensayo", "volunteers:turnos"}
+        assert {module_variant_for_role(role["name"]) for role in me_resp.json()["roles"]} == {"music"}
+        assert {permission_key(permission["name"]) for permission in me_resp.json()["permissions"]} == {"music:ensayo", "music:setlist"}
 
         update_resp = raw(
             8009,
@@ -261,12 +329,12 @@ class TestSecurity:
                 "email": create_payload["email"],
                 "active": True,
                 "role_ids": [roles["music"]],
-                "permission_ids": [permissions["music:general"], permissions["music:setlist"]],
+                "permission_ids": [permissions["music:general"], permissions["music:canciones"]],
             },
         )
         assert update_resp.status_code == 200, update_resp.text
         assert {module_variant_for_role(role["name"]) for role in update_resp.json()["roles"]} == {"music"}
-        assert {permission_key(permission["name"]) for permission in update_resp.json()["permissions"]} == {"music:general", "music:setlist"}
+        assert {permission_key(permission["name"]) for permission in update_resp.json()["permissions"]} == {"music:general", "music:canciones"}
 
         cleanup_resp = raw(8009, f"/users/{created_user['id']}", method="DELETE", headers=admin_headers)
         assert cleanup_resp.status_code in (200, 204)
@@ -984,8 +1052,8 @@ class TestGateway:
             "email": f"gwperm_{uid}@test.com",
             "password": "TestPass123!",
             "active": True,
-            "role_ids": [roles["volunteers"]],
-            "permission_ids": [permissions["volunteers:eventos"]],
+            "role_ids": [roles["music"]],
+            "permission_ids": [permissions["music:general"]],
         }
         create_resp = raw(8009, "/users", method="POST", headers=admin_headers, json=user_payload)
         assert create_resp.status_code == 200, create_resp.text
@@ -1001,10 +1069,10 @@ class TestGateway:
             assert login_resp.status_code == 200, login_resp.text
             user_token = login_resp.json()["access_token"]
 
-            allowed_resp = gw("/events/events", token=user_token)
+            allowed_resp = gw("/music/songs", token=user_token)
             assert allowed_resp.status_code == 200
 
-            blocked_resp = gw("/volunteers/shifts", token=user_token)
+            blocked_resp = gw("/ministries/ministries", token=user_token)
             assert blocked_resp.status_code == 403
         finally:
             cleanup_resp = raw(8009, f"/users/{created_user_id}", method="DELETE", headers=admin_headers)

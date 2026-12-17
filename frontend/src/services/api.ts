@@ -1,6 +1,6 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
-export type AppVariant = 'admin' | 'music' | 'volunteers'
+export type AppVariant = 'admin' | 'music'
 
 export type AuthRole = {
   id: number
@@ -27,7 +27,6 @@ export type AuthUser = {
 export const VIEW_OPTIONS: Array<{ variant: AppVariant; label: string }> = [
   { variant: 'admin', label: 'Administración' },
   { variant: 'music', label: 'Músicos' },
-  { variant: 'volunteers', label: 'Voluntarios' },
 ]
 
 export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; permissionName: string; label: string }>> = {
@@ -35,7 +34,6 @@ export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; 
     { key: 'resumen', permissionName: 'admin:resumen', label: 'Resumen' },
     { key: 'usuarios', permissionName: 'admin:usuarios', label: 'Usuarios' },
     { key: 'ministerios', permissionName: 'admin:ministerios', label: 'Ministerios' },
-    { key: 'voluntarios', permissionName: 'admin:voluntarios', label: 'Voluntarios' },
     { key: 'seguimiento', permissionName: 'admin:seguimiento', label: 'Seguimiento' },
     { key: 'consejerias', permissionName: 'admin:consejerias', label: 'Consejerías' },
     { key: 'calendario', permissionName: 'admin:calendario', label: 'Calendario' },
@@ -48,11 +46,6 @@ export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; 
     { key: 'ensayo', permissionName: 'music:ensayo', label: 'Ensayo' },
     { key: 'setlist', permissionName: 'music:setlist', label: 'Setlist' },
     { key: 'canciones', permissionName: 'music:canciones', label: 'Canciones' },
-  ],
-  volunteers: [
-    { key: 'eventos', permissionName: 'volunteers:eventos', label: 'Eventos' },
-    { key: 'turnos', permissionName: 'volunteers:turnos', label: 'Turnos' },
-    { key: 'asignaciones', permissionName: 'volunteers:asignaciones', label: 'Asignaciones' },
   ],
 }
 
@@ -67,9 +60,6 @@ export const getRoleVariant = (roleName: string): AppVariant | null => {
   const normalized = normalizeRoleName(roleName)
   if (normalized === 'admin' || normalized === 'administracion') return 'admin'
   if (normalized === 'music' || normalized === 'musica' || normalized === 'musicos') return 'music'
-  if (normalized === 'volunteers' || normalized === 'volunteer' || normalized === 'voluntario' || normalized === 'voluntarios') {
-    return 'volunteers'
-  }
   return null
 }
 

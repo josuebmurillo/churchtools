@@ -1,6 +1,8 @@
 # Dockerfile para frontend (React + Vite)
 FROM node:20-alpine AS build
 WORKDIR /app
+ARG VITE_APP_VARIANT=admin
+ENV VITE_APP_VARIANT=${VITE_APP_VARIANT}
 COPY package.json package-lock.json* .
 RUN npm install
 COPY . .

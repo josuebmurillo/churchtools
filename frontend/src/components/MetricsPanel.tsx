@@ -192,15 +192,15 @@ const MetricsPanel = ({
       </div>
     </Panel>
 
-    <Panel title="Métricas de voluntariado" subtitle="Resumen operativo de equipos, ministerios y roles." className="module-panel--full">
+    <Panel title="Métricas de ministerios" subtitle="Resumen operativo de equipos, ministerios y roles." className="module-panel--full">
       <div className="mini-dashboard">
         <div className="mini-card">
-          <span className="mini-label">Voluntarios activos</span>
+          <span className="mini-label">Miembros activos</span>
           <strong className="mini-value">{teamMembersCount}</strong>
           <span className="mini-meta">Miembros asignados a equipos</span>
         </div>
         <div className="mini-card">
-          <span className="mini-label">Ministerios con voluntarios</span>
+          <span className="mini-label">Ministerios con equipos</span>
           <strong className="mini-value">{volunteersByMinistrySize}</strong>
           <span className="mini-meta">Ministerios con equipos activos</span>
         </div>

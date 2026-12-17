@@ -1,10 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import Panel from './Panel'
 import GenericTable from './GenericTable'
 import {
   useUsers,
   useRoles,
   usePermissions,
+  useRolePermissions,
+  useAddRolePermission,
+  useRemoveRolePermission,
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
@@ -52,14 +55,12 @@ type UserModalProps = {
 const variantLabelMap: Record<AppVariant, string> = {
   admin: 'Administración',
   music: 'Músicos',
-  volunteers: 'Voluntarios',
 }
 
 const roleLabel = (roleName: string) => {
   const variant = getRoleVariant(roleName)
   if (variant === 'admin') return 'Administración'
   if (variant === 'music') return 'Músicos'
-  if (variant === 'volunteers') return 'Voluntarios'
   return roleName
 }
 
@@ -69,7 +70,7 @@ const UserModal = ({ title, form, roles, permissions, setForm, error, loading, i
     const exact = matches.find((role) => role.name.trim().toLowerCase() === option.variant)
     acc[option.variant] = exact ?? matches[0] ?? null
     return acc
-  }, { admin: null, music: null, volunteers: null })
+  }, { admin: null, music: null })
 
   const permissionByName = new Map(permissions.map((permission) => [permission.name.toLowerCase(), permission]))
 
@@ -279,6 +280,109 @@ const DeleteConfirm = ({ user, loading, error, onConfirm, onCancel }: DeleteConf
     </div>
   </div>
 )
+
+type RolePermissionsPanelProps = {
+  roles: Role[]
+  permissions: Permission[]
+}
+
+const RolePermissionsPanel = ({ roles, permissions }: RolePermissionsPanelProps) => {
+  const musicRole = useMemo(
+    () => roles.find((role) => getRoleVariant(role.name) === 'music') ?? null,
+    [roles]
+  )
+  const { data: musicRolePermissions = [], isLoading, error } = useRolePermissions(musicRole?.id ?? null)
+  const addRolePermission = useAddRolePermission()
+  const removeRolePermission = useRemoveRolePermission()
+  const permissionByName = useMemo(
+    () => new Map(permissions.map((permission) => [permission.name.toLowerCase(), permission])),
+    [permissions]
+  )
+  const assignedPermissionIds = useMemo(
+    () => new Set(musicRolePermissions.map((permission) => permission.id)),
+    [musicRolePermissions]
+  )
+
+  const togglePermission = async (permissionId: number, checked: boolean) => {
+    if (!musicRole) return
+    if (checked) {
+      await removeRolePermission.mutateAsync({ roleId: musicRole.id, permissionId })
+    } else {
+      await addRolePermission.mutateAsync({ roleId: musicRole.id, permissionId })
+    }
+  }
+
+  return (
+    <Panel
+      title="Módulos de música"
+      subtitle="Estos permisos se aplican al rol Músicos y controlan la app independiente de música."
+      className="module-panel--full"
+    >
+      {!musicRole ? (
+        <div className="table-row loading">No existe un rol de músicos configurado.</div>
+      ) : (
+        <>
+          <div className="field">
+            <span>Rol activo</span>
+            <div className="module-chip">{musicRole.name}</div>
+          </div>
+          <div className="field">
+            <span>Permisos del módulo</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              {MODULE_PERMISSION_OPTIONS.music.map((optionPermission) => {
+                const permission = permissionByName.get(optionPermission.permissionName)
+                if (!permission) return null
+                const checked = assignedPermissionIds.has(permission.id)
+                const busy = addRolePermission.isPending || removeRolePermission.isPending
+                return (
+                  <label
+                    key={optionPermission.permissionName}
+                    className="module-chip"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: busy ? 'not-allowed' : 'pointer',
+                      background: checked ? 'rgba(59,130,246,.14)' : undefined,
+                      borderColor: checked ? '#93c5fd' : undefined,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy}
+                      onChange={() => {
+                        void togglePermission(permission.id, checked)
+                      }}
+                    />
+                    {optionPermission.label}
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+          <div className="field">
+            <span>Permisos efectivos</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {isLoading ? (
+                <span className="module-chip">Cargando…</span>
+              ) : assignedPermissionIds.size === 0 ? (
+                <span className="module-chip">Sin permisos asignados</span>
+              ) : (
+                musicRolePermissions.map((permission) => (
+                  <span key={permission.id} className="module-chip">
+                    {permission.name}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+          {error && <div className="notice notice--error">Error al cargar permisos del rol.</div>}
+        </>
+      )}
+    </Panel>
+  )
+}
 
 // ── Panel principal ────────────────────────────────────────────────────────────
 
@@ -509,6 +613,8 @@ const AdminUsersPanel: React.FC = () => {
           ]}
         />
       </Panel>
+
+      <RolePermissionsPanel roles={roles} permissions={permissions} />
 
       {showCreate && (
         <UserModal

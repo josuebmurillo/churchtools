@@ -1,0 +1,183 @@
+/* Floating Panel Styles */
+.floating-panel__backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.2s ease-in-out;
+  padding: 20px;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.floating-panel {
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  overflow: hidden;
+  animation: slideUp 0.3s ease-in-out;
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Size variants */
+.floating-panel--small {
+  width: 100%;
+  max-width: 500px;
+}
+
+.floating-panel--medium {
+  width: 100%;
+  max-width: 700px;
+}
+
+.floating-panel--large {
+  width: 100%;
+  max-width: 900px;
+}
+
+.floating-panel__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 24px;
+  border-bottom: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+
+.floating-panel__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.floating-panel__actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.floating-panel__close {
+  background: none;
+  border: none;
+  font-size: 24px;
+  color: #6b7280;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.floating-panel__close:hover {
+  background-color: #f3f4f6;
+  color: #1f2937;
+}
+
+.floating-panel__content {
+  padding: 24px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.floating-panel__content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.floating-panel__content::-webkit-scrollbar-track {
+  background: #f3f4f6;
+  border-radius: 4px;
+}
+
+.floating-panel__content::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 4px;
+}
+
+.floating-panel__content::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+/* Tabs inside floating panel */
+.floating-panel__tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid #e5e7eb;
+  margin: 0 -24px 20px -24px;
+  padding: 0 24px;
+}
+
+.floating-panel__tab {
+  background: none;
+  border: none;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #6b7280;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  transition: all 0.2s;
+}
+
+.floating-panel__tab:hover {
+  color: #1f2937;
+}
+
+.floating-panel__tab--active {
+  color: #7c5cff;
+  border-bottom-color: #7c5cff;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .floating-panel__backdrop {
+    padding: 10px;
+  }
+
+  .floating-panel--small,
+  .floating-panel--medium,
+  .floating-panel--large {
+    max-width: 100%;
+  }
+
+  .floating-panel__header {
+    padding: 16px;
+  }
+
+  .floating-panel__content {
+    padding: 16px;
+  }
+
+  .floating-panel__title {
+    font-size: 18px;
+  }
+}

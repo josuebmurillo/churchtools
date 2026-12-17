@@ -4,7 +4,6 @@ import './App.css'
 import AdminApp from './pages/AdminApp'
 import LoginPage from './pages/LoginPage'
 import { withQueryClientProvider } from './utils/withQueryClientProvider'
-import VolunteersApp from './pages/VolunteersApp'
 import { clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from './services/api'
 const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
@@ -22,23 +21,15 @@ const App = () => {
     return localStorage.getItem('auth') === 'true'
   })
   const [isCheckingAccess, setIsCheckingAccess] = useState(false)
-  const [activeApp, setActiveApp] = useState<AppVariant>(() => {
-    const stored = localStorage.getItem('appVariant')
-    if (stored === 'admin' || stored === 'music' || stored === 'volunteers') {
-      return stored
-    }
-    return APP_VARIANT
-  })
 
-  const handleLogin = (variant: AppVariant) => {
-    setActiveApp(variant)
-    localStorage.setItem('appVariant', variant)
+  const handleLogin = () => {
     localStorage.setItem('auth', 'true')
     setIsAuthenticated(true)
   }
 
   const handleLogout = () => {
     localStorage.removeItem('auth')
+    localStorage.removeItem('appVariant')
     clearAuthToken()
     clearAuthUser()
     setIsAuthenticated(false)
@@ -57,10 +48,8 @@ const App = () => {
           handleLogout()
           return
         }
-        if (!allowedVariants.includes(activeApp)) {
-          const nextVariant = allowedVariants[0]
-          setActiveApp(nextVariant)
-          localStorage.setItem('appVariant', nextVariant)
+        if (!allowedVariants.includes(APP_VARIANT)) {
+          handleLogout()
         }
       })
       .catch(() => {
@@ -73,10 +62,10 @@ const App = () => {
     return () => {
       isMounted = false
     }
-  }, [isAuthenticated, activeApp])
+  }, [isAuthenticated])
 
   if (!isAuthenticated) {
-    return <LoginPage onLogin={handleLogin} initialVariant={activeApp} />
+    return <LoginPage onLogin={handleLogin} variant={APP_VARIANT} />
   }
 
   if (isCheckingAccess) {
@@ -85,10 +74,8 @@ const App = () => {
 
   return (
     <ErrorBoundary>
-      {activeApp === 'music' ? (
+      {APP_VARIANT === 'music' ? (
         <MusicAppWithProvider onLogout={handleLogout} />
-      ) : activeApp === 'volunteers' ? (
-        <VolunteersApp onLogout={handleLogout} />
       ) : (
         <AdminApp onLogout={handleLogout} />
       )}

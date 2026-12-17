@@ -3472,7 +3472,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
           <section className="section-grid">
             <Panel
               title={selectedRehearsal ? `Setlist · ${selectedRehearsal.eventName}` : 'Setlist'}
-              subtitle="Gestiona el setlist con CRUD, eligiendo aquí mismo el culto/evento."
+              subtitle="Gestiona el setlist desde este panel y elige aquí mismo el culto o evento."
               className="module-panel--full"
             >
               <div className="music-setlist-recent-card" role="region" aria-label="Repertorios recientes">

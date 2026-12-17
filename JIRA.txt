@@ -1,0 +1,283 @@
+INFORMACION BASE DEL PROYECTO PARA CARGA EN JIRA
+Fecha de corte: 2026-08-03
+
+==================================================
+1) RESUMEN EJECUTIVO DEL PROYECTO
+==================================================
+Sistema de gestion para iglesia basado en microservicios (FastAPI) con frontend React/Vite y control de acceso por permisos.
+
+Capacidades principales detectadas:
+- Gestion administrativa (personas, ministerios, eventos, calendario, reportes, consejeria, proveedores, etc.)
+- Operacion musical (canciones, setlists/repertoires, multitracks)
+- Seguridad centralizada (auth/login JWT, roles, permisos, usuarios)
+- Integracion LMS (Moodle) por sincronizacion de usuarios
+
+
+==================================================
+2) INVENTARIO TECNICO ACTUAL
+==================================================
+Backend:
+- API Gateway: FastAPI en puerto 8000
+- Servicios de dominio:
+  - people (8001)
+  - ministries (8002)
+  - events (8003)
+  - music (8004)
+  - comms (8005)
+  - groups (8006)
+  - volunteers (8007)
+  - calendar (8008)
+  - security (8009)
+  - reports (8010)
+  - pdfs (8011)
+  - consejeria (8012)
+  - multitracks (8013)
+  - vendors (8014)
+  - moodle-sync (8015)
+
+Frontend:
+- App Admin: 8080/443
+- App Music: 8081/8443
+- Stack: React + TypeScript + Vite
+
+Datos e infraestructura:
+- PostgreSQL compartida (app-db)
+- Alembic por servicio
+- Docker Compose como orquestacion principal
+- Moodle (8082) + MariaDB dedicada
+
+
+==================================================
+3) DOMINIOS FUNCIONALES EXISTENTES
+==================================================
+- People: personas, membresias, asistencia, visitantes, seguimiento, discipulado
+- Security: usuarios, roles, permisos, login, perfil autenticado
+- Ministries: ministerios, equipos, roles de equipo, miembros de equipo
+- Events: eventos, cronogramas, asignaciones
+- Music: canciones, repertorios, canciones por repertorio
+- Comms: anuncios y notificaciones
+- Groups: grupos pequenos y miembros
+- Volunteers: roles, turnos, asignaciones de turnos
+- Calendar: facilities y reservas
+- Reports: reportes operativos (no financieros)
+- PDFs: gestion/almacenamiento de archivos PDF
+- Consejeria: solicitudes y seguimiento
+- Vendors: gestion de proveedores
+- Multitracks: stems/audio guia/waveform/structure/mix
+
+
+==================================================
+4) ENDPOINTS Y CONTRATOS RELEVANTES
+==================================================
+Patron base:
+- Cada servicio expone GET /health
+- CRUD por dominio expuesto via gateway con prefijos /people, /ministries, /events, etc.
+
+Ejemplos de endpoints relevantes por impacto funcional:
+- Security:
+  - POST /auth/login
+  - GET /auth/me
+  - CRUD /users, /roles, /permissions
+- People:
+  - CRUD /people
+  - CRUD /memberships
+  - CRUD /attendance
+  - CRUD /visitors
+  - CRUD /visitor-followups
+  - CRUD /discipleship-courses
+  - CRUD /discipulado
+- Ministries:
+  - CRUD /ministries
+  - CRUD /teams
+  - CRUD /team-roles
+  - CRUD /team-members
+- Events:
+  - CRUD /events
+  - CRUD /event-schedules
+  - CRUD /event-assignments
+- Music:
+  - CRUD /songs
+  - CRUD /repertoires
+  - CRUD /repertoire-songs
+- Volunteers:
+  - CRUD /volunteer-roles
+  - CRUD /shifts
+  - CRUD /shift-assignments
+- Calendar:
+  - CRUD /facilities
+  - CRUD /reservations
+- Multitracks:
+  - GET /stems
+  - GET /songs/{song_id}/stems
+  - GET /songs/{song_id}/waveform
+  - GET /songs/{song_id}/structure
+  - GET /songs/{song_id}/guide
+  - GET /songs/{song_id}/mix
+  - POST /upload
+  - DELETE /songs/{song_id}/stems
+
+
+==================================================
+5) MATRIZ DE PERMISOS ACTUAL EN GATEWAY
+==================================================
+Rutas protegidas por permiso:
+- admin:ministerios -> /ministries/*
+- admin:calendario -> /calendar/*
+- admin:consejerias -> /consejeria/*
+- admin:metricas -> /reports/*
+- admin:proveedores -> /vendors/*
+- volunteers:eventos -> /events/* y /volunteers/volunteer-roles*
+- volunteers:turnos -> /volunteers/shifts*
+- volunteers:asignaciones -> /volunteers/shift-assignments*
+- music:canciones -> /music/songs*
+- music:setlist -> /music/repertoires* y /music/repertoire-songs*
+
+Comportamiento esperado de seguridad:
+- 401: token ausente o invalido
+- 403: token valido sin permiso requerido
+- 2xx: autorizado, request reenviado al servicio destino
+
+
+==================================================
+6) REGLAS DE NEGOCIO YA VALIDADAS POR TESTS
+==================================================
+Reglas cubiertas actualmente:
+- Ministries:
+  - No permite team-role duplicado dentro de ministerio
+  - No permite team-member duplicado en mismo equipo
+- Music:
+  - No permite song duplicada
+  - No permite item duplicado (song/repertoire)
+- Events + Music:
+  - Crear schedule de evento de alabanza genera repertoire asociado
+  - Eliminar schedule/event elimina setlist asociado
+- Comms:
+  - Validacion de audience (casos invalidos rechazan)
+- Groups:
+  - No permite small-group-member duplicado
+- Volunteers:
+  - No permite turnos con fin <= inicio
+  - No permite assignment duplicado para mismo turno/persona
+- Calendar:
+  - No permite reservas solapadas en mismo facility
+
+
+==================================================
+7) ESTADO DE CALIDAD Y PRUEBAS
+==================================================
+Suite automatizada reportada:
+- 82 tests totales en backend/integracion
+
+Cobertura funcional declarada:
+- Health checks de servicios
+- Login/JWT/auth me
+- RBAC/permisos
+- CRUD y validaciones de dominios principales
+- Ruteo y proteccion en gateway
+
+Archivos base de pruebas:
+- tests/test_all_services.py
+- tests/test_business_rules.py
+
+Comando de ejecucion:
+- ./run-tests.sh
+
+
+==================================================
+8) DEPENDENCIAS EXTERNAS Y PUNTOS CRITICOS
+==================================================
+Dependencias externas:
+- Docker y Docker Compose
+- PostgreSQL (contenedor app-db)
+- Moodle + token de Web Services (MOODLE_WS_TOKEN)
+- ffmpeg/whisper para multitracks
+
+Puntos operativos sensibles:
+- Si falta un servicio levantado, gateway puede devolver error de upstream
+- Sin token Moodle configurado, moodle-sync falla en sincronizacion
+- Seguridad y permisos dependen de /security/auth/me en tiempo real
+
+
+==================================================
+9) GAPS TECNICOS CONVERTIBLES A TICKETS
+==================================================
+API/Gateway/Security:
+- Estandarizar formato de errores entre servicios (estructura comun)
+- Auditar rutas no protegidas por permisos en gateway
+- Incorporar request_id/tracing entre gateway y microservicios
+- Endurecer estrategia de timeout/reintentos ante fallos upstream
+
+Backend de dominio:
+- Revisar consistencia de validaciones HTTP y codigos por dominio
+- Revisar cobertura de casos borde (422/409/404) por cada CRUD
+- Consolidar contratos OpenAPI actualizados por servicio
+
+Frontend:
+- Homologar manejo de errores de API en pantallas admin/music
+- Revisar cobertura de estados loading/retry/fallback
+- Continuar regresion mobile en dispositivos reales iOS/Android
+
+QA/DevOps:
+- Pipeline CI integrado para backend + frontend
+- Reportes de ejecucion y tendencia de fallos
+- Smoke tests por modulo para release
+
+Integraciones:
+- Robustecer sync Moodle (reintentos, idempotencia, trazabilidad)
+- Verificar sincronizacion de permisos/roles entre security y consumo frontend
+
+
+==================================================
+10) BACKLOG BASE (LISTO PARA CONVERTIR EN ISSUES)
+==================================================
+Bloque Seguridad/Gateway:
+- Auditoria completa de rutas protegidas por permiso
+- Test matrix 401/403/2xx por cada ruta protegida
+- Manejo de errores upstream estandarizado en gateway
+
+Bloque Dominios Core:
+- People: hardening de validaciones y errores de negocio
+- Ministries: reglas de equipos/roles/miembros y regresion
+- Events/Music: consistencia del flujo setlist automatico
+- Volunteers/Calendar: pruebas de colisiones y duplicidad
+
+Bloque Frontend Productivo:
+- Integracion robusta de auth/permisos por vistas
+- Error boundaries y UX de fallos API
+- Cierre de brechas mobile detectadas en matriz QA
+
+Bloque Integraciones:
+- Estabilizacion de moodle-sync con observabilidad
+- Hardening de multitracks (subida/procesamiento/limpieza)
+
+Bloque Calidad y Operaciones:
+- CI/CD de pruebas y validaciones de calidad
+- Monitoreo de health y alertamiento minimo por servicio
+- Evidencia automatizada de regresion por release
+
+
+==================================================
+11) RIESGOS REALES IDENTIFICADOS
+==================================================
+- Complejidad RBAC distribuido (security + gateway + frontend)
+- Riesgo de regresion funcional por dependencias cross-service
+- Dependencia de configuracion correcta de Moodle WS token
+- Diferencias de comportamiento entre ambiente parcial y full stack
+- Cobertura automatizada frontend menor que backend
+
+
+==================================================
+12) DATOS DE EQUIPO NECESARIOS PARA EJECUTAR ESTE BACKLOG
+==================================================
+- Backend: 2 perfiles FastAPI/SQLAlchemy/Alembic
+- Frontend: 1 perfil React/TypeScript
+- QA: 1 perfil integracion + regresion
+- DevOps: soporte para pipelines y ambientes
+- Ownership tecnico recomendado por bloque:
+  - Security/Gateway: Backend senior
+  - Dominios de negocio: Backend
+  - Admin/Music UI: Frontend
+  - Calidad y release: QA + DevOps
+
+
+FIN DEL DOCUMENTO

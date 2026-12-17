@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { buildUrl, setAuthToken, clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from '../services/api'
 
 type LoginPageProps = {
-  onLogin: (variant: AppVariant) => void
-  initialVariant: AppVariant
+  onLogin: () => void
+  variant: AppVariant
 }
 
 const variantCopy: Record<AppVariant, { title: string; subtitle: string }> = {
@@ -15,19 +15,14 @@ const variantCopy: Record<AppVariant, { title: string; subtitle: string }> = {
     title: 'Música',
     subtitle: 'Prepara cultos, setlists y ensayos del equipo de alabanza.',
   },
-  volunteers: {
-    title: 'Voluntarios',
-    subtitle: 'Organiza eventos, turnos y asignaciones del equipo.',
-  },
 }
 
-const LoginPage = ({ onLogin, initialVariant }: LoginPageProps) => {
+const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [variant, setVariant] = useState<AppVariant>(initialVariant)
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -60,7 +55,10 @@ const LoginPage = ({ onLogin, initialVariant }: LoginPageProps) => {
         if (allowedVariants.length === 0) {
           throw new Error('Tu usuario no tiene acceso a ningun modulo. Solicita permisos a un administrador.')
         }
-        onLogin(allowedVariants.includes(variant) ? variant : allowedVariants[0])
+        if (!allowedVariants.includes(variant)) {
+          throw new Error(`Tu usuario no tiene acceso al modulo de ${variantCopy[variant].title}.`)
+        }
+        onLogin()
       } else {
         // Registro
         const res = await fetch(buildUrl('security', '/auth/register'), {
@@ -89,7 +87,10 @@ const LoginPage = ({ onLogin, initialVariant }: LoginPageProps) => {
         if (allowedVariants.length === 0) {
           throw new Error('Usuario creado, pero aun no tiene modulos asignados.')
         }
-        onLogin(allowedVariants.includes(variant) ? variant : allowedVariants[0])
+        if (!allowedVariants.includes(variant)) {
+          throw new Error(`Usuario creado, pero no tiene acceso al modulo de ${variantCopy[variant].title}.`)
+        }
+        onLogin()
       }
     } catch (err: any) {
       clearAuthToken()
@@ -124,24 +125,8 @@ const LoginPage = ({ onLogin, initialVariant }: LoginPageProps) => {
         </div>
         <div className="login-switcher">
           <span>Entrar al módulo</span>
-          <div className="login-switcher-buttons">
-            {([
-              { key: 'admin', label: 'Administración' },
-              { key: 'music', label: 'Músicos' },
-              { key: 'volunteers', label: 'Voluntarios' },
-            ] as const).map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className={`action-button ${variant === item.key ? 'active' : ''}`}
-                onClick={() => setVariant(item.key)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <div className="module-chip">{variantCopy[variant].title}</div>
         </div>
-        <div className="module-chip">Módulo activo: {variantCopy[variant].title}</div>
         <form className="form" onSubmit={handleSubmit}>
           {mode === 'signup' && (
             <label className="field">

@@ -43,6 +43,8 @@ const USERS_KEY = ['users']
 const ROLES_KEY = ['roles']
 const PERMISSIONS_KEY = ['permissions']
 
+const rolePermissionsKey = (roleId: number | null) => ['role-permissions', roleId]
+
 export function useUsers() {
   return useQuery<User[]>({
     queryKey: USERS_KEY,
@@ -63,6 +65,15 @@ export function usePermissions() {
   return useQuery<Permission[]>({
     queryKey: PERMISSIONS_KEY,
     queryFn: () => fetchJson<Permission[]>(buildUrl('security', '/permissions')),
+    staleTime: 30_000,
+  })
+}
+
+export function useRolePermissions(roleId: number | null) {
+  return useQuery<Permission[]>({
+    queryKey: rolePermissionsKey(roleId),
+    enabled: roleId !== null,
+    queryFn: () => fetchJson<Permission[]>(buildUrl('security', `/roles/${roleId}/permissions`)),
     staleTime: 30_000,
   })
 }
@@ -101,5 +112,35 @@ export function useDeleteUser() {
         method: 'DELETE',
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS_KEY }),
+  })
+}
+
+export function useAddRolePermission() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ roleId, permissionId }: { roleId: number; permissionId: number }) =>
+      fetchJson<{ added: boolean; role_id: number; permission_id: number }>(
+        buildUrl('security', `/roles/${roleId}/permissions/${permissionId}`),
+        { method: 'POST' }
+      ),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: rolePermissionsKey(variables.roleId) })
+      queryClient.invalidateQueries({ queryKey: USERS_KEY })
+    },
+  })
+}
+
+export function useRemoveRolePermission() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ roleId, permissionId }: { roleId: number; permissionId: number }) =>
+      fetchJson<{ deleted: boolean; role_id: number; permission_id: number }>(
+        buildUrl('security', `/roles/${roleId}/permissions/${permissionId}`),
+        { method: 'DELETE' }
+      ),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: rolePermissionsKey(variables.roleId) })
+      queryClient.invalidateQueries({ queryKey: USERS_KEY })
+    },
   })
 }

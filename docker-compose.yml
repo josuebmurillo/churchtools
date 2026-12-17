@@ -1,9 +1,22 @@
 services:
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_APP_VARIANT: admin
     ports:
       - "8080:80"
       - "443:443"
+    depends_on:
+      - gateway
+  music-frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_APP_VARIANT: music
+    ports:
+      - "8081:80"
+      - "8443:443"
     depends_on:
       - gateway
   gateway:
@@ -12,21 +25,11 @@ services:
       - "8000:8000"
     environment:
       - SERVICE_NAME=gateway
+    # Gateway queda desacoplado para permitir levantar stacks parciales
+    # (por ejemplo, solo musicos o solo administracion).
+    # Si una ruta apunta a un servicio no levantado, devolvera error de upstream.
     depends_on:
-      - people
-      - ministries
-      - events
-      - music
-      - comms
-      - groups
-      - volunteers
-      - calendar
       - security
-      - reports
-      - consejeria
-      - multitracks
-      - vendors
-      - app-db
 
   people:
     build: ./services/people
@@ -180,14 +183,66 @@ services:
     depends_on:
       - app-db
 
+  moodle-db:
+    image: mariadb:11
+    environment:
+      - MARIADB_ROOT_PASSWORD=moodle_root
+      - MARIADB_DATABASE=bitnami_moodle
+      - MARIADB_USER=bn_moodle
+      - MARIADB_PASSWORD=bn_moodle
+    volumes:
+      - moodle_db_data:/var/lib/mysql
+
+  moodle:
+    image: elestio/moodle:latest
+    ports:
+      - "8082:80"
+    environment:
+      - MOODLE_DATABASE_TYPE=mariadb
+      - MOODLE_DATABASE_HOST=moodle-db
+      - MOODLE_DATABASE_PORT_NUMBER=3306
+      - MOODLE_DATABASE_NAME=bitnami_moodle
+      - MOODLE_DATABASE_USER=bn_moodle
+      - MOODLE_DATABASE_PASSWORD=bn_moodle
+      - MOODLE_USERNAME=admin
+      - MOODLE_PASSWORD=Admin2026!
+      - MOODLE_EMAIL=admin@iglesia.com
+      - MOODLE_SITE_NAME=Iglesia LMS
+      - MOODLE_HOST=http://localhost:8082
+    depends_on:
+      - moodle-db
+    volumes:
+      - moodle_data:/var/moodledata
+      - ./services/moodle/php/zz-moodle-custom.ini:/usr/local/etc/php/conf.d/zz-moodle-custom.ini:ro
+      - ./services/moodle/assets:/var/www/html/public/local/courseassets:ro
+
+  moodle-sync:
+    build: ./services/moodle_sync
+    ports:
+      - "8015:8000"
+    environment:
+      - SECURITY_BASE_URL=http://security:8000
+      - SECURITY_ADMIN_IDENTIFIER=admin@iglesia.com
+      - SECURITY_ADMIN_PASSWORD=Admin2026
+      - MOODLE_BASE_URL=http://moodle:8080
+      - MOODLE_WS_TOKEN=${MOODLE_WS_TOKEN:-}
+      - MOODLE_DEFAULT_PASSWORD=${MOODLE_DEFAULT_PASSWORD:-TempPass2026!}
+      - AUTO_SYNC_ON_STARTUP=false
+    depends_on:
+      - security
+      - moodle
+
   app-db:
     image: postgres:15-alpine
     environment:
       - POSTGRES_DB=church_db
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
-    ports:
-      - "5432:5432"
+    # Puerto 5432 expuesto solo dentro de la red Docker; sin mapeo al host
+    # para evitar conflictos con PostgreSQL local del sistema.
+    # Descomentar si se necesita acceso directo desde el host:
+    # ports:
+    #   - "5432:5432"
     volumes:
       - app_db_data:/var/lib/postgresql/data
 
@@ -195,3 +250,5 @@ volumes:
   app_db_data:
   pdfs_data:
   multitracks_data:
+  moodle_db_data:
+  moodle_data:

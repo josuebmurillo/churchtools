@@ -20,9 +20,8 @@ npm run lint          # Linting de código
 ```
 
 ### Variantes de entorno
-- `npm run dev:admin`        → Variante Admin
-- `npm run dev:music`        → Variante Music
-- `npm run dev:volunteers`   → Variante Volunteers
+- `npm run dev:admin`        → App de administración (puerto 5173)
+- `npm run dev:music`        → App de músicos (puerto 5174)
 
 ### Estructura relevante
 - `src/components/`   → Componentes reutilizables
@@ -90,9 +89,72 @@ Servicio para gestión y análisis de stems de audio (multitracks) para cancione
 - Docker y Docker Compose (recomendado)
 - O Python 3.11 si deseas ejecutar localmente
 
+## Frontends
+
+El proyecto tiene dos aplicaciones frontend independientes construidas desde el mismo código fuente:
+
+| Servicio | Puerto | Descripción |
+|---|---|---|
+| `frontend` | 8080 / 443 | App de administración (gestión integral) |
+| `music-frontend` | 8081 / 8443 | App de músicos (cultos, setlists, ensayos) |
+
+## Moodle (LMS)
+
+Se agregó un Moodle independiente para formación, conectado por sincronización de usuarios con el servicio de seguridad.
+
+| Servicio | Puerto | Descripción |
+|---|---|---|
+| `moodle` | 8082 | Moodle web |
+| `moodle-sync` | 8015 | Servicio de sincronización de usuarios |
+
+### Levantar Moodle + sincronizador
+
+```bash
+docker compose up -d moodle-db moodle moodle-sync
+```
+
+### Cómo se alimenta desde Administración
+
+1. Los usuarios se crean/actualizan en Administración (servicio `security`).
+2. `moodle-sync` consulta `security` y crea/actualiza/suspende usuarios en Moodle.
+3. La sincronización se dispara con:
+
+```bash
+curl -X POST http://localhost:8015/sync/users
+```
+
+### Configuración necesaria de token en Moodle
+
+El servicio `moodle-sync` usa Web Services de Moodle y requiere `MOODLE_WS_TOKEN`.
+
+Recomendado:
+1. En Moodle habilita Web Services.
+2. Crea un servicio externo con estas funciones:
+	- `core_user_get_users_by_field`
+	- `core_user_create_users`
+	- `core_user_update_users`
+3. Genera un token para el usuario administrador y colócalo como variable `MOODLE_WS_TOKEN`.
+
+Si no configuras el token, `moodle-sync` responderá con error controlado al intentar sincronizar.
+
+Cada frontend usa la variable de build `VITE_APP_VARIANT` para determinar qué secciones muestra.
+Los permisos de la app de música se gestionan desde la sección **Usuarios** del panel de administración.
+
 ## Ejecutar con Docker
 1. (Opcional) Copia `.env.example` a `.env`.
 2. Ejecuta Docker Compose.
+
+### Levantar solo una app (independientes)
+
+Con el acceso desacoplado, puedes levantar solo la parte que necesitas.
+
+- Solo app de musicos (frontend en 8081):
+	`docker compose up -d app-db security gateway events music multitracks pdfs music-frontend`
+
+- Solo app de administracion (frontend en 8080):
+	`docker compose up -d app-db security gateway people ministries events comms groups volunteers calendar reports consejeria vendors frontend`
+
+Ambas apps comparten el mismo login y usuarios porque autentican contra `security`, que usa la misma base PostgreSQL `app-db`.
 
 ## Base de datos
 Todos los servicios usan PostgreSQL (contenedor `app-db`).
@@ -143,7 +205,7 @@ Opciones utiles:
 - `--identifier` y `--password` para otro usuario
 
 ### Suite de Tests Automatizados
-Cobertura completa: **81 tests** verificando todos los 15 servicios + gateway + auth + RBAC/permisos + validaciones de negocio.
+Cobertura completa: **82 tests** verificando todos los 15 servicios + gateway + auth + RBAC/permisos + permisos por rol + validaciones de negocio.
 
 #### Instalación rápida
 ```bash
@@ -171,29 +233,29 @@ pytest tests/ -v
 | Módulo | Tests | Scope |
 |---|---|---|
 | Health Checks | 15 | Todos los servicios activos |
-| Security/Auth | 12 | Login, JWT, CRUD usuarios, RBAC admin y permisos por módulo |
-| People | 3 | CRUD personas, email único |
-| Vendors | 5 | CRUD completo, validación, gateway |
-| Ministries | 5 | CRUD ministerios, roles, miembros |
+| Security/Auth | 13 | Login, JWT, gestión de usuarios, control de acceso admin, permisos por secciones y por rol |
+| People | 3 | Gestión de personas, email único |
+| Vendors | 5 | Gestión completa, validación, gateway |
+| Ministries | 5 | Gestión de ministerios, roles, miembros |
 | Events | 2 | Listado + creación |
 | Music | 3 | Canciones + repertorios |
 | Groups | 2 | Miembros únicos |
-| Volunteers | 3 | Turnos válidos, asignaciones únicas |
+| Volunteers | 3 | Turnos válidos, asignaciones únicas (servicio backend) |
 | Calendar | 2 | Reservas sin solapamiento |
 | Comms | 1 | Validación audiencia |
 | Consejeria | 2 | Listado + creación |
 | Reports | 2 | Reportes de asistencia/participación |
-| Gateway | 10 | Rutas a servicios, permisos por módulo + 404 |
-| **Total** | **81** | **✅ 100% passing** |
+| Gateway | 10 | Rutas a servicios, control de acceso por secciones + 404 |
+| **Total** | **82** | **✅ 100% passing** |
 
 #### Archivos de tests
 - `tests/test_business_rules.py` - Reglas de negocio por dominio
-- `tests/test_all_services.py` - Suite completa de integración (health, CRUD, validaciones)
+- `tests/test_all_services.py` - Suite completa de integración (health, gestión, validaciones)
 
 ## Endpoints base
 Cada servicio expone:
 - `GET /health`
-- CRUD básico según su dominio (`/people`, `/ministries`, `/events`, `/songs`)
+- Operaciones básicas según su dominio (`/people`, `/ministries`, `/events`, `/songs`)
 
 ## Gateway
 El gateway enruta por prefijo:
@@ -229,5 +291,16 @@ Consulta la matriz completa en `docs/permisos-gateway.md` para el detalle permis
 
 > Nota: En desarrollo, las tablas todavía pueden crearse al iniciar el servicio, pero se recomienda usar Alembic para mantener el esquema versionado.
 
+## Arquitectura de seguridad y módulos
+
+- Los **roles** (`admin`, `music`) controlan a qué app puede entrar cada usuario.
+- Los **permisos directos** controlan qué secciones puede ver dentro de cada app.
+- Los **permisos de rol** (`GET/POST/DELETE /roles/{id}/permissions`) permiten asignar permisos a todos los usuarios de un rol sin modificarlos individualmente. Los permisos efectivos de `auth/me` incluyen tanto directos como heredados del rol.
+- El panel **Usuarios** en la app de administración permite gestionar las secciones de la app de músicos por rol desde la interfaz.
+
 ## Pendientes UX (por revisar)
 - Revisar y unificar terminología en toda la UI (ej. culto/evento, persona/miembro, guardar/crear) para consistencia total.
+
+
+
+Contrasena moodle: Admin1!1

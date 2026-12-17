@@ -1,19 +1,19 @@
-# Matriz de permisos del Gateway
+# Matriz de accesos del Gateway
 
-Este documento describe los permisos por módulo que el gateway exige antes de reenviar una petición al microservicio destino.
+Este documento describe los accesos por sección que el gateway exige antes de reenviar una solicitud al servicio destino.
 
 ## Validación de acceso
 
-El gateway valida permisos por request usando el header `Authorization: Bearer <token>`.
+El gateway valida el acceso usando el header `Authorization: Bearer <token>`.
 
 Flujo:
-1. Determina el permiso requerido según servicio y ruta.
-2. Consulta `GET /security/auth/me` para obtener los permisos del usuario autenticado.
-3. Si el permiso está presente, reenvía la petición al servicio destino.
+1. Determina el acceso requerido según el servicio y la ruta.
+2. Consulta `GET /security/auth/me` para obtener los accesos del usuario autenticado.
+3. Si el acceso está presente, reenvía la solicitud al servicio destino.
 
 Respuestas esperadas:
 - `401 Unauthorized`: falta token o token inválido.
-- `403 Forbidden`: token válido, pero sin permiso para esa ruta.
+- `403 Forbidden`: token válido, pero sin acceso para esa ruta.
 - `2xx`: acceso autorizado y petición reenviada.
 
 ## Diagrama (Mermaid)
@@ -31,7 +31,7 @@ flowchart TD
 		G -- No --> H[403 Forbidden]
 		G -- Si --> Z
 
-		subgraph Mapeo Permisos
+		subgraph Mapeo Accesos
 			P1[admin:ministerios] --> R1[/ministries/*]
 			P2[admin:calendario] --> R2[/calendar/*]
 			P3[admin:consejerias] --> R3[/consejeria/*]
@@ -45,9 +45,9 @@ flowchart TD
 		end
 ```
 
-## Matriz permiso -> rutas protegidas
+## Matriz acceso -> rutas protegidas
 
-| Permiso requerido | Rutas protegidas |
+| Acceso requerido | Rutas protegidas |
 |---|---|
 | `admin:ministerios` | `/ministries/*` |
 | `admin:calendario` | `/calendar/*` |
@@ -62,6 +62,6 @@ flowchart TD
 
 ## Notas de mantenimiento
 
-- Si agregas nuevas rutas o módulos, actualiza el mapeo en `gateway/app/main.py`.
+- Si agregas nuevas rutas o secciones, actualiza el mapeo en `gateway/app/main.py`.
 - Mantén este documento sincronizado con la constante `PROTECTED_SERVICE_PERMISSIONS`.
 - Cubre cambios de permisos con pruebas en `tests/test_all_services.py`.
