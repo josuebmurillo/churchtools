@@ -27,6 +27,26 @@ PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
 }
 
 
+# Solo lectura (GET) con otro permiso: los músicos ven los cultos y su cronograma para armar el
+# setlist y ensayar, pero no pueden crearlos ni cambiarlos (eso sigue pidiendo volunteers:eventos).
+MUSIC_READ_PERMISSIONS: frozenset[str] = frozenset({"music:general", "music:ensayo", "music:setlist"})
+READ_ALTERNATIVE_PERMISSIONS: dict[str, dict[str, frozenset[str]]] = {
+    "events": {
+        "/events": MUSIC_READ_PERMISSIONS,
+        "/event-schedules": MUSIC_READ_PERMISSIONS,
+    },
+}
+
+
+def read_alternatives(module: str, relative_path: str, method: str) -> frozenset[str]:
+    if method != "GET":
+        return frozenset()
+    for prefix, permissions in READ_ALTERNATIVE_PERMISSIONS.get(module, {}).items():
+        if relative_path == prefix or relative_path.startswith(f"{prefix}/"):
+            return permissions
+    return frozenset()
+
+
 # Módulos con datos personales: no exigen un permiso concreto, pero sí una sesión válida.
 # (pdfs y multitracks siguen públicos: el navegador carga sus audios y PDF por URL, sin token.)
 SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms"})
@@ -66,6 +86,8 @@ def module_guard(module: str):
         # Valida el token siempre (401 si no es válido), aunque no se pida un permiso concreto.
         granted = permission_names_from_authorization(authorization)
         if permission is not None and permission not in granted:
+            if granted & read_alternatives(module, relative_path, request.method):
+                return
             raise HTTPException(status_code=403, detail=f"Permission required: {permission}")
 
     return guard

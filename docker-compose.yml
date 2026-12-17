@@ -46,6 +46,8 @@ services:
       context: ./frontend
       args:
         VITE_APP_VARIANT: admin
+        VITE_ADMIN_APP_URL: ${ADMIN_APP_URL:-https://localhost}
+        VITE_MUSIC_APP_URL: ${MUSIC_APP_URL:-https://localhost:8443}
     ports:
       - "8080:80"
       - "443:443"
@@ -60,6 +62,8 @@ services:
       context: ./frontend
       args:
         VITE_APP_VARIANT: music
+        VITE_ADMIN_APP_URL: ${ADMIN_APP_URL:-https://localhost}
+        VITE_MUSIC_APP_URL: ${MUSIC_APP_URL:-https://localhost:8443}
     environment:
       # Debe coincidir con el puerto del host mapeado a 443 (redirección HTTP→HTTPS).
       HTTPS_PORT: "8443"

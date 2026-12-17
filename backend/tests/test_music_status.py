@@ -2,30 +2,13 @@
 
 import uuid
 
-from sqlalchemy import func
+from helpers import user_headers
 
 from app.modules.music.router import SONG_STATUSES, SONG_TAGS
-from app.modules.security.router import PermissionModel, SessionLocal, UserPermissionModel
 
 
 def _music_headers(client) -> dict[str, str]:
-    username = f"musico_{uuid.uuid4().hex[:8]}"
-    password = "clave-segura-123"
-    created = client.post(
-        "/api/security/auth/register",
-        json={"username": username, "email": f"{username}@example.org", "password": password},
-    )
-    assert created.status_code == 200, created.text
-    token = client.post(
-        "/api/security/auth/login", json={"identifier": username, "password": password}
-    ).json()["access_token"]
-    with SessionLocal() as db:
-        permission = (
-            db.query(PermissionModel).filter(func.lower(PermissionModel.name) == "music:canciones").one()
-        )
-        db.add(UserPermissionModel(user_id=int(created.json()["id"]), permission_id=permission.id))
-        db.commit()
-    return {"Authorization": f"Bearer {token}"}
+    return user_headers(client, "musico", "music:canciones")
 
 
 def _name(prefix: str) -> str:

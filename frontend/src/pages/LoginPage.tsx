@@ -1,10 +1,30 @@
-import { useState, type FormEvent } from 'react'
-import { buildUrl, setAuthToken, clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from '../services/api'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  buildUrl,
+  setAuthToken,
+  clearAuthToken,
+  clearAuthUser,
+  fetchCurrentUser,
+  getAllowedVariants,
+  getAppBaseUrl,
+  getRoleVariant,
+  setAuthUser,
+  type AppVariant,
+} from '../services/api'
 
 type LoginPageProps = {
   onLogin: () => void
   variant: AppVariant
 }
+
+/**
+ * login:  correo/usuario y contraseña.
+ * invite: crear cuenta con un código de invitación (el enlace trae ?invitacion=CODIGO).
+ * setup:  instalación nueva sin cuentas; la primera queda como administradora.
+ */
+type Mode = 'login' | 'invite' | 'setup'
+
+type InvitationInfo = { email: string | null; roles: string[]; expires_at: string }
 
 const variantCopy: Record<AppVariant, { title: string; subtitle: string }> = {
   admin: {
@@ -17,7 +37,14 @@ const variantCopy: Record<AppVariant, { title: string; subtitle: string }> = {
   },
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Administración',
+  music: 'Música',
+  volunteers: 'Voluntarios',
+}
+
 const MIN_PASSWORD_LENGTH = 6
+const INVITATION_PARAM = 'invitacion'
 
 /** Convierte la respuesta de error del backend en un mensaje para la persona. */
 const readableError = async (res: Response, fallback: string): Promise<string> => {
@@ -37,18 +64,102 @@ const readableError = async (res: Response, fallback: string): Promise<string> =
   return text || fallback
 }
 
+const readInvitationFromUrl = () => new URLSearchParams(window.location.search).get(INVITATION_PARAM)?.trim() ?? ''
+
+const removeInvitationFromUrl = () => {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has(INVITATION_PARAM)) return
+  url.searchParams.delete(INVITATION_PARAM)
+  window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+}
+
+const formatExpiry = (value: string) => {
+  const date = new Date(`${value}Z`)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
 const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [mode, setMode] = useState<Mode>(() => (readInvitationFromUrl() ? 'invite' : 'login'))
   const [email, setEmail] = useState('')
-  const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [invitationCode, setInvitationCode] = useState(readInvitationFromUrl)
+  const [invitation, setInvitation] = useState<InvitationInfo | null>(null)
+  const [checkingInvitation, setCheckingInvitation] = useState(false)
 
-  const switchMode = (next: 'login' | 'signup') => {
+  // Instalación nueva: sin cuentas todavía, se ofrece crear la primera (administradora).
+  useEffect(() => {
+    let cancelled = false
+    fetch(buildUrl('security', '/auth/setup-status'))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { needs_setup?: boolean } | null) => {
+        if (!cancelled && data?.needs_setup) setMode('setup')
+      })
+      .catch(() => {
+        // Sin conexión: se queda en "Iniciar sesión" y el error aparece al intentar entrar.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const checkInvitation = async (code: string) => {
+    const trimmed = code.trim()
+    if (!trimmed) {
+      setError('Pega el código o el enlace de tu invitación.')
+      return
+    }
+    // Se acepta el enlace completo o solo el código.
+    let value = trimmed
+    try {
+      value = new URL(trimmed).searchParams.get(INVITATION_PARAM) ?? trimmed
+    } catch {
+      // no es un enlace
+    }
+    setCheckingInvitation(true)
+    setError(null)
+    try {
+      const res = await fetch(buildUrl('security', `/auth/invitations/${encodeURIComponent(value)}`))
+      if (!res.ok) {
+        setInvitation(null)
+        setError(
+          res.status === 404
+            ? 'Esa invitación no existe. Revisa que el código esté completo.'
+            : res.status === 410
+              ? 'Esa invitación ya se usó, venció o fue anulada. Pide una nueva a un administrador.'
+              : await readableError(res, 'No se pudo revisar la invitación.')
+        )
+        return
+      }
+      const info = (await res.json()) as InvitationInfo
+      setInvitationCode(value)
+      setInvitation(info)
+      if (info.email) setEmail(info.email)
+    } catch {
+      setError('No hay conexión con el servidor. Revisa tu red e intenta de nuevo.')
+    } finally {
+      setCheckingInvitation(false)
+    }
+  }
+
+  // Si se llegó por el enlace, se valida apenas se abre la página.
+  useEffect(() => {
+    const fromUrl = readInvitationFromUrl()
+    if (fromUrl) void checkInvitation(fromUrl)
+  }, []) // solo al abrir la página
+
+  const switchMode = (next: Mode) => {
     setMode(next)
     setError(null)
+    setPassword('')
+    if (next === 'login') {
+      setInvitation(null)
+      removeInvitationFromUrl()
+    }
   }
 
   const completeLogin = async (identifier: string, afterSignup: boolean) => {
@@ -75,23 +186,30 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
       )
     }
     if (!allowedVariants.includes(variant)) {
-      throw new Error(`Tu usuario no tiene acceso al módulo de ${variantCopy[variant].title}.`)
+      throw new Error(
+        afterSignup
+          ? `Tu cuenta se creó, pero es para otro módulo. Entra desde la aplicación de ${allowedVariants.map((item) => variantCopy[item].title).join(' o ')}.`
+          : `Tu usuario no tiene acceso al módulo de ${variantCopy[variant].title}.`
+      )
     }
+    removeInvitationFromUrl()
     onLogin()
   }
+
+  const creatingAccount = mode !== 'login'
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     if (submitting) return
-    if (mode === 'signup' && !name.trim()) {
-      setError('Ingresa tu nombre.')
+    if (mode === 'invite' && !invitation) {
+      await checkInvitation(invitationCode)
       return
     }
     if (!email.trim() || !password) {
-      setError(mode === 'login' ? 'Ingresa tu correo o usuario y tu contraseña.' : 'Ingresa tu correo y una contraseña.')
+      setError(creatingAccount ? 'Ingresa tu correo y una contraseña.' : 'Ingresa tu correo o usuario y tu contraseña.')
       return
     }
-    if (mode === 'signup' && password.length < MIN_PASSWORD_LENGTH) {
+    if (creatingAccount && password.length < MIN_PASSWORD_LENGTH) {
       setError(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`)
       return
     }
@@ -99,17 +217,22 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
     setSubmitting(true)
     try {
       const identifier = email.trim()
-      if (mode === 'signup') {
+      if (creatingAccount) {
         const res = await fetch(buildUrl('security', '/auth/register'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: identifier, email: identifier, password, person_id: null, active: true, name }),
+          body: JSON.stringify({
+            username: identifier,
+            email: identifier,
+            password,
+            invitation_code: mode === 'invite' ? invitationCode : null,
+          }),
         })
         if (!res.ok) {
           throw new Error(await readableError(res, 'No se pudo crear la cuenta.'))
         }
       }
-      await completeLogin(identifier, mode === 'signup')
+      await completeLogin(identifier, creatingAccount)
     } catch (err) {
       clearAuthToken()
       clearAuthUser()
@@ -125,108 +248,169 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
     }
   }
 
+  const heading =
+    mode === 'login' ? 'Iniciar sesión' : mode === 'setup' ? 'Crear la cuenta de administración' : 'Crear tu cuenta'
+  const intro =
+    mode === 'login'
+      ? variantCopy[variant].subtitle
+      : mode === 'setup'
+        ? 'Es la primera vez que se abre la plataforma. Esta cuenta podrá invitar al resto del equipo.'
+        : invitation
+          ? 'Tu invitación es válida. Elige tu contraseña para terminar.'
+          : 'Pega el código o el enlace que te envió un administrador.'
+
+  const showCredentials = mode !== 'invite' || Boolean(invitation)
+
+  // Invitación para la otra app (p. ej. solo Música abierta en Administración): se ofrece el enlace correcto.
+  const invitationVariants = (invitation?.roles ?? [])
+    .map((role) => getRoleVariant(role))
+    .filter((item): item is AppVariant => Boolean(item))
+  const otherAppUrl =
+    invitation && invitationVariants.length > 0 && !invitationVariants.includes(variant)
+      ? `${getAppBaseUrl(invitationVariants[0])}/?${INVITATION_PARAM}=${encodeURIComponent(invitationCode)}`
+      : ''
+
   return (
     <div className="login-page">
       <div className="login-card">
         <div className="login-header">
           <span className="kicker">Módulo de {variantCopy[variant].title}</span>
-          <h1>{mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}</h1>
-          <p>{mode === 'login' ? variantCopy[variant].subtitle : 'Completa tus datos para crear tu cuenta.'}</p>
+          <h1>{heading}</h1>
+          <p>{intro}</p>
         </div>
-        <div className="login-toggle" role="tablist" aria-label="Elegir acción">
-          <button
-            className={mode === 'login' ? 'action-button active' : 'action-button'}
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            onClick={() => switchMode('login')}
-          >
-            Ingresar
-          </button>
-          <button
-            className={mode === 'signup' ? 'action-button active' : 'action-button'}
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signup'}
-            onClick={() => switchMode('signup')}
-          >
-            Registrarme
-          </button>
-        </div>
+
         <form className="form" onSubmit={handleSubmit} noValidate>
-          {mode === 'signup' && (
+          {mode === 'invite' && !invitation && (
             <label className="field">
-              Nombre
+              Código o enlace de invitación
               <input
                 className="input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Tu nombre"
-                autoComplete="name"
+                value={invitationCode}
+                onChange={(event) => setInvitationCode(event.target.value)}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Pega aquí el código"
                 required
               />
             </label>
           )}
-          <label className="field">
-            {mode === 'login' ? 'Correo o usuario' : 'Correo'}
-            <input
-              className="input"
-              // En login se acepta también el nombre de usuario (p. ej. "admin"), así que no es type="email".
-              type={mode === 'login' ? 'text' : 'email'}
-              inputMode="email"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              autoComplete={mode === 'login' ? 'username' : 'email'}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder={mode === 'login' ? 'correo@ejemplo.com' : 'correo@ejemplo.com'}
-              required
-            />
-          </label>
-          <label className="field">
-            Contraseña
-            <div className="login-password">
-              <input
-                className="input"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                minLength={mode === 'signup' ? MIN_PASSWORD_LENGTH : undefined}
-                aria-describedby={mode === 'signup' ? 'login-password-hint' : undefined}
-                required
-              />
-              <button
-                type="button"
-                className="login-password__toggle"
-                onClick={() => setShowPassword((value) => !value)}
-                aria-pressed={showPassword}
-              >
-                {showPassword ? 'Ocultar' : 'Mostrar'}
-              </button>
+
+          {mode === 'invite' && invitation && (
+            <div className="login-invitation" aria-live="polite">
+              <strong>Invitación para {invitation.roles.length
+                ? invitation.roles.map((role) => ROLE_LABELS[role] ?? role).join(' y ')
+                : 'la plataforma'}</strong>
+              <span>Vence el {formatExpiry(invitation.expires_at)}</span>
+              {otherAppUrl && (
+                <span className="login-invitation__warn">
+                  Esta invitación es para la app de {variantCopy[invitationVariants[0]].title}.{' '}
+                  <a href={otherAppUrl}>Abrirla allí</a>
+                </span>
+              )}
             </div>
-            {mode === 'signup' && (
-              <small id="login-password-hint" className="field-hint">
-                Mínimo {MIN_PASSWORD_LENGTH} caracteres.
-              </small>
-            )}
-          </label>
+          )}
+
+          {showCredentials && (
+            <>
+              <label className="field">
+                {creatingAccount ? 'Correo' : 'Correo o usuario'}
+                <input
+                  className="input"
+                  // En login se acepta también el nombre de usuario (p. ej. "admin"), así que no es type="email".
+                  type={creatingAccount ? 'email' : 'text'}
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete={creatingAccount ? 'email' : 'username'}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="correo@ejemplo.com"
+                  // Si la invitación es para un correo concreto, no se puede cambiar.
+                  readOnly={mode === 'invite' && Boolean(invitation?.email)}
+                  required
+                />
+                {mode === 'invite' && invitation?.email && (
+                  <small className="field-hint">La invitación es para este correo.</small>
+                )}
+              </label>
+              <label className="field">
+                {creatingAccount ? 'Elige una contraseña' : 'Contraseña'}
+                <div className="login-password">
+                  <input
+                    className="input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={creatingAccount ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    minLength={creatingAccount ? MIN_PASSWORD_LENGTH : undefined}
+                    aria-describedby={creatingAccount ? 'login-password-hint' : undefined}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="login-password__toggle"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? 'Ocultar' : 'Mostrar'}
+                  </button>
+                </div>
+                {creatingAccount && (
+                  <small id="login-password-hint" className="field-hint">
+                    Mínimo {MIN_PASSWORD_LENGTH} caracteres.
+                  </small>
+                )}
+              </label>
+            </>
+          )}
+
           {error && (
             <div className="notice notice--error" role="alert">
               {error}
             </div>
           )}
-          <button className="primary" type="submit" disabled={submitting} aria-busy={submitting}>
-            {submitting
-              ? mode === 'login'
-                ? 'Entrando…'
-                : 'Creando cuenta…'
-              : mode === 'login'
-                ? 'Entrar'
-                : 'Crear cuenta'}
+
+          <button className="primary" type="submit" disabled={submitting || checkingInvitation} aria-busy={submitting}>
+            {mode === 'invite' && !invitation
+              ? checkingInvitation
+                ? 'Revisando…'
+                : 'Continuar'
+              : submitting
+                ? creatingAccount
+                  ? 'Creando cuenta…'
+                  : 'Entrando…'
+                : creatingAccount
+                  ? 'Crear cuenta y entrar'
+                  : 'Entrar'}
           </button>
         </form>
+
+        {mode !== 'setup' && (
+          <p className="login-footer">
+            {mode === 'login' ? (
+              <>
+                ¿Te invitaron?{' '}
+                <button type="button" className="link-button" onClick={() => switchMode('invite')}>
+                  Usar mi invitación
+                </button>
+              </>
+            ) : (
+              <>
+                ¿Ya tienes cuenta?{' '}
+                <button type="button" className="link-button" onClick={() => switchMode('login')}>
+                  Iniciar sesión
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {mode === 'login' && (
+          <p className="login-footer login-footer--muted">
+            Las cuentas las crea un administrador o se crean con una invitación.
+          </p>
+        )}
       </div>
     </div>
   )

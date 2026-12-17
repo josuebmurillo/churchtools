@@ -2,22 +2,14 @@
 
 import uuid
 
+from helpers import create_user, login_headers
+
 from app.modules.security.router import PermissionModel, SessionLocal, UserPermissionModel
 
 
 def _register_and_login(client, username: str) -> str:
-    password = "clave-segura-123"
-    created = client.post(
-        "/api/security/auth/register",
-        json={"username": username, "email": f"{username}@example.org", "password": password},
-    )
-    assert created.status_code == 200, created.text
-    login = client.post(
-        "/api/security/auth/login",
-        json={"identifier": username, "password": password},
-    )
-    assert login.status_code == 200, login.text
-    return login.json()["access_token"]
+    user = create_user(username.split("_")[0])
+    return login_headers(client, user["username"])["Authorization"].removeprefix("Bearer ")
 
 
 def test_health_of_every_module(client):

@@ -3,9 +3,8 @@
 Si se agrega una regla en app/core/permissions.py sin caso aquí, test_every_rule_is_covered falla.
 """
 
-import uuid
-
 import pytest
+from helpers import create_user, login_headers
 from sqlalchemy import func
 
 from app.core.permissions import PROTECTED_MODULE_PERMISSIONS
@@ -29,17 +28,21 @@ CASES = [
 
 
 def _new_user(client) -> tuple[dict[str, str], int]:
-    username = f"permisos_{uuid.uuid4().hex[:8]}"
-    password = "clave-segura-123"
-    created = client.post(
-        "/api/security/auth/register",
-        json={"username": username, "email": f"{username}@example.org", "password": password},
-    )
-    assert created.status_code == 200, created.text
-    token = client.post(
-        "/api/security/auth/login", json={"identifier": username, "password": password}
-    ).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}, int(created.json()["id"])
+    user = create_user("permisos")
+    return login_headers(client, user["username"]), user["id"]
+
+
+def test_musicians_can_read_but_not_edit_events(client):
+    from helpers import user_headers
+
+    headers = user_headers(client, "musico", "music:general", "music:setlist")
+    for path in ["/api/events/events", "/api/events/event-schedules"]:
+        assert client.get(path, headers=headers).status_code == 200, path
+    created = client.post("/api/events/events", json={"name": "No debería crearse"}, headers=headers)
+    assert created.status_code == 403
+    # Las demás partes del módulo de eventos siguen cerradas.
+    only_songs = user_headers(client, "musico", "music:canciones")
+    assert client.get("/api/events/events", headers=only_songs).status_code == 403
 
 
 def _grant(user_id: int, permission_name: str) -> None:

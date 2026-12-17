@@ -1,4 +1,6 @@
+import hashlib
 import os
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -94,6 +96,23 @@ class UserPermissionModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, nullable=False)
     permission_id = Column(Integer, nullable=False)
+
+
+class InvitationModel(Base):
+    """Invitación de un solo uso para crear una cuenta. Solo se guarda el hash del código."""
+
+    __tablename__ = "invitations"
+    id = Column(Integer, primary_key=True, index=True)
+    code_hash = Column(String, nullable=False, unique=True, index=True)
+    email = Column(String, nullable=True)
+    role_ids = Column(String, nullable=False, default="")
+    permission_ids = Column(String, nullable=False, default="")
+    created_by_user_id = Column(Integer, nullable=True)
+    created_at = Column(String, nullable=False)
+    expires_at = Column(String, nullable=False)
+    used_at = Column(String, nullable=True)
+    used_by_user_id = Column(Integer, nullable=True)
+    revoked = Column(Boolean, nullable=False, default=False)
 
 
 def init_db():
@@ -642,22 +661,193 @@ def remove_role_permission(
         return {"deleted": True, "role_id": role_id, "permission_id": permission_id}
 
 
-@router.post("/auth/register", response_model=UserPublic)
-def register(payload: UserCreate):
+# --- Invitaciones -------------------------------------------------------------------------------
+# Las cuentas se crean de dos formas: un admin las crea (POST /users) o un admin envía una
+# invitación de un solo uso y la persona crea su cuenta con ese código. El registro libre solo
+# existe para la primera cuenta de una instalación nueva, que queda como administradora.
+
+INVITATION_DEFAULT_DAYS = 7
+INVITATION_MAX_DAYS = 30
+
+
+def _now() -> datetime:
+    return datetime.utcnow()
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode()).hexdigest()
+
+
+def _id_list(raw: str) -> list[int]:
+    return [int(item) for item in raw.split(",") if item.strip().isdigit()]
+
+
+def invitation_status(invitation: InvitationModel) -> str:
+    if invitation.revoked:
+        return "revocada"
+    if invitation.used_at:
+        return "usada"
+    if invitation.expires_at < _now().isoformat():
+        return "vencida"
+    return "pendiente"
+
+
+def build_invitation_public(db, invitation: InvitationModel) -> dict:
+    role_ids = _id_list(invitation.role_ids)
+    permission_ids = _id_list(invitation.permission_ids)
+    roles = db.query(RoleModel).filter(RoleModel.id.in_(role_ids)).all() if role_ids else []
+    permissions = (
+        db.query(PermissionModel).filter(PermissionModel.id.in_(permission_ids)).all()
+        if permission_ids
+        else []
+    )
+    used_by = db.get(UserModel, invitation.used_by_user_id) if invitation.used_by_user_id else None
+    return {
+        "id": invitation.id,
+        "email": invitation.email,
+        "roles": [{"id": role.id, "name": role.name} for role in roles],
+        "permissions": [{"id": permission.id, "name": permission.name} for permission in permissions],
+        "created_at": invitation.created_at,
+        "expires_at": invitation.expires_at,
+        "used_at": invitation.used_at,
+        "used_by": used_by.username if used_by else None,
+        "status": invitation_status(invitation),
+    }
+
+
+class InvitationCreate(BaseModel):
+    email: Optional[str] = None
+    role_ids: list[int] = Field(default_factory=list)
+    permission_ids: list[int] = Field(default_factory=list)
+    expires_in_days: int = INVITATION_DEFAULT_DAYS
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+    person_id: Optional[int] = None
+    invitation_code: Optional[str] = None
+
+
+def find_usable_invitation(db, code: Optional[str]) -> InvitationModel:
+    if not code or not code.strip():
+        raise HTTPException(status_code=403, detail="Se necesita una invitación para crear una cuenta")
+    invitation = db.query(InvitationModel).filter(InvitationModel.code_hash == _hash_code(code)).first()
+    if not invitation:
+        raise HTTPException(status_code=404, detail="La invitación no existe")
+    status = invitation_status(invitation)
+    if status != "pendiente":
+        raise HTTPException(status_code=410, detail=f"La invitación ya no es válida ({status})")
+    return invitation
+
+
+def has_any_user(db) -> bool:
+    return db.query(UserModel.id).first() is not None
+
+
+@router.post("/invitations")
+def create_invitation(payload: InvitationCreate, current_user: UserModel = Depends(get_admin_user)):
+    days = max(1, min(payload.expires_in_days, INVITATION_MAX_DAYS))
+    email = (payload.email or "").strip().lower() or None
     with SessionLocal() as db:
-        if get_user_by_username(db, payload.username) or get_user_by_email(db, payload.email):
+        if email and get_user_by_email(db, email):
+            raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese correo")
+        validate_role_ids(db, payload.role_ids)
+        validate_permission_ids(db, payload.permission_ids)
+        code = secrets.token_urlsafe(18)
+        now = _now()
+        invitation = InvitationModel(
+            code_hash=_hash_code(code),
+            email=email,
+            role_ids=",".join(str(item) for item in sorted(set(payload.role_ids))),
+            permission_ids=",".join(str(item) for item in sorted(set(payload.permission_ids))),
+            created_by_user_id=current_user.id,
+            created_at=now.isoformat(timespec="seconds"),
+            expires_at=(now + timedelta(days=days)).isoformat(timespec="seconds"),
+            revoked=False,
+        )
+        db.add(invitation)
+        db.commit()
+        db.refresh(invitation)
+        # El código se devuelve una sola vez; en la base solo queda su hash.
+        return {**build_invitation_public(db, invitation), "code": code}
+
+
+@router.get("/invitations")
+def list_invitations(current_user: UserModel = Depends(get_admin_user)):
+    with SessionLocal() as db:
+        rows = db.query(InvitationModel).order_by(InvitationModel.id.desc()).all()
+        return [build_invitation_public(db, row) for row in rows]
+
+
+@router.delete("/invitations/{invitation_id}")
+def revoke_invitation(invitation_id: int, current_user: UserModel = Depends(get_admin_user)):
+    with SessionLocal() as db:
+        invitation = db.get(InvitationModel, invitation_id)
+        if not invitation:
+            raise HTTPException(status_code=404, detail="La invitación no existe")
+        if invitation.used_at:
+            raise HTTPException(
+                status_code=400, detail="La invitación ya se usó; desactiva la cuenta en su lugar"
+            )
+        invitation.revoked = True
+        db.commit()
+        return {"revoked": True, "id": invitation_id}
+
+
+@router.get("/auth/setup-status")
+def setup_status():
+    """Público: indica si la instalación todavía no tiene ninguna cuenta (primer arranque)."""
+    with SessionLocal() as db:
+        return {"needs_setup": not has_any_user(db)}
+
+
+@router.get("/auth/invitations/{code}")
+def check_invitation(code: str):
+    """Público: valida un código de invitación antes de mostrar el formulario de registro."""
+    with SessionLocal() as db:
+        invitation = find_usable_invitation(db, code)
+        public = build_invitation_public(db, invitation)
+        return {
+            "email": public["email"],
+            "roles": [role["name"] for role in public["roles"]],
+            "expires_at": public["expires_at"],
+        }
+
+
+@router.post("/auth/register", response_model=UserPublic)
+def register(payload: RegisterRequest):
+    with SessionLocal() as db:
+        first_account = not has_any_user(db)
+        invitation = None if first_account else find_usable_invitation(db, payload.invitation_code)
+        email = payload.email.strip()
+        if invitation and invitation.email and invitation.email != email.lower():
+            raise HTTPException(status_code=400, detail="Esta invitación es para otro correo")
+        if get_user_by_username(db, payload.username) or get_user_by_email(db, email):
             raise HTTPException(status_code=400, detail="User already exists")
         validate_password(payload.password)
         user = UserModel(
             person_id=payload.person_id,
-            username=payload.username,
-            email=payload.email,
+            username=payload.username.strip(),
+            email=email,
             password_hash=hash_password(payload.password),
-            active=payload.active,
+            active=True,
         )
         db.add(user)
+        db.flush()  # id sin confirmar: si algo falla abajo, no queda una cuenta a medias
+        if first_account:
+            # Instalación nueva: la primera cuenta administra todo.
+            admin_roles = db.query(RoleModel).filter(func.lower(RoleModel.name).in_(["admin", "music"])).all()
+            all_permissions = db.query(PermissionModel).all()
+            sync_user_roles(db, user.id, [role.id for role in admin_roles])
+            sync_user_permissions(db, user.id, [permission.id for permission in all_permissions])
+        elif invitation:
+            sync_user_roles(db, user.id, _id_list(invitation.role_ids))
+            sync_user_permissions(db, user.id, _id_list(invitation.permission_ids))
+            invitation.used_at = _now().isoformat(timespec="seconds")
+            invitation.used_by_user_id = user.id
         db.commit()
-        db.refresh(user)
         return build_user_public(db, user)
 
 

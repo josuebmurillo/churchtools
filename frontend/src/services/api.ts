@@ -56,6 +56,19 @@ const normalizeRoleName = (roleName: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
 
+/** App en la que corre este build (admin o music). */
+export const CURRENT_APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as AppVariant
+
+/**
+ * Dirección pública de cada app (VITE_ADMIN_APP_URL / VITE_MUSIC_APP_URL al compilar).
+ * Para la app actual se usa la dirección con que se abrió; para la otra, la configurada.
+ */
+export const getAppBaseUrl = (variant: AppVariant): string => {
+  if (variant === CURRENT_APP_VARIANT) return window.location.origin
+  const configured = variant === 'music' ? import.meta.env.VITE_MUSIC_APP_URL : import.meta.env.VITE_ADMIN_APP_URL
+  return (configured || window.location.origin).replace(/\/+$/, '')
+}
+
 export const getRoleVariant = (roleName: string): AppVariant | null => {
   const normalized = normalizeRoleName(roleName)
   if (normalized === 'admin' || normalized === 'administracion') return 'admin'

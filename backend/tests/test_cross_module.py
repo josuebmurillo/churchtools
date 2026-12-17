@@ -5,30 +5,11 @@
 - reports → events: la asistencia de un culto toma la fecha del evento.
 """
 
-import uuid
-
-from sqlalchemy import func
-
-from app.modules.security.router import PermissionModel, SessionLocal, UserPermissionModel
+from helpers import user_headers
 
 
 def _headers_with(client, *permission_names: str) -> dict[str, str]:
-    username = f"flujo_{uuid.uuid4().hex[:8]}"
-    password = "clave-segura-123"
-    created = client.post(
-        "/api/security/auth/register",
-        json={"username": username, "email": f"{username}@example.org", "password": password},
-    )
-    assert created.status_code == 200, created.text
-    token = client.post(
-        "/api/security/auth/login", json={"identifier": username, "password": password}
-    ).json()["access_token"]
-    with SessionLocal() as db:
-        for name in permission_names:
-            permission = db.query(PermissionModel).filter(func.lower(PermissionModel.name) == name).one()
-            db.add(UserPermissionModel(user_id=int(created.json()["id"]), permission_id=permission.id))
-        db.commit()
-    return {"Authorization": f"Bearer {token}"}
+    return user_headers(client, "flujo", *permission_names)
 
 
 def _event_repertoires(client, headers, event_id: int) -> list[dict]:

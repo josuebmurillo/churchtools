@@ -3,6 +3,11 @@ FROM node:20-alpine AS build
 WORKDIR /app
 ARG VITE_APP_VARIANT=admin
 ENV VITE_APP_VARIANT=${VITE_APP_VARIANT}
+# Direcciones públicas de cada app: los enlaces de invitación apuntan a la app que corresponde.
+ARG VITE_ADMIN_APP_URL=""
+ARG VITE_MUSIC_APP_URL=""
+ENV VITE_ADMIN_APP_URL=${VITE_ADMIN_APP_URL}
+ENV VITE_MUSIC_APP_URL=${VITE_MUSIC_APP_URL}
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
