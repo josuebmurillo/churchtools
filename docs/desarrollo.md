@@ -33,13 +33,15 @@ Backend:
 | `MULTITRACKS_STORAGE_DIR` | `/data/multitracks` | Carpeta de stems y audios |
 | `MULTITRACKS_WHISPER_MODEL` | `tiny` | Modelo de Whisper (si está instalado) |
 | `MULTITRACKS_WHISPER_DEVICE` | auto | `cpu` o `cuda` |
+| `SIGNED_URL_TTL_SECONDS` | `43200` (12 h) | Vigencia de las URL firmadas de PDF y audio |
 
-Frontend:
+Frontend (se fijan al compilar):
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `VITE_APP_VARIANT` | `admin` | `admin` o `music` |
 | `VITE_API_BASE_URL` | `/api` | Base de la API |
+| `VITE_ADMIN_APP_URL` / `VITE_MUSIC_APP_URL` | dirección actual | Dirección pública de cada app, para los enlaces de invitación. En Docker salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` del `.env` (por defecto `https://localhost` y `https://localhost:8443`). |
 
 ## Docker
 
@@ -61,9 +63,26 @@ Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La i
 
 `frontend/nginx.conf` es una plantilla de la imagen oficial de nginx: la variable `HTTPS_PORT` (por defecto `443`, `8443` para `music-frontend` en `docker-compose.yml`) arma la redirección. Si cambias el puerto HTTPS publicado, cambia también `HTTPS_PORT`.
 
-## Primer usuario
+## Primer usuario y cuentas nuevas
 
-No hay usuarios por defecto. Regístrate desde la pantalla de inicio con el usuario `admin` o el correo `admin@iglesia.com` y reinicia el backend (`docker compose restart backend`): al arrancar le asigna los roles `admin` y `music` y todos los permisos. Otros usuarios reciben roles desde Administración → Usuarios.
+No hay usuarios por defecto. En una instalación sin cuentas, la pantalla de inicio muestra **Crear la cuenta de administración**: esa primera cuenta queda con los roles `admin` y `music` y todos los permisos.
+
+Después nadie puede registrarse por su cuenta. Para sumar personas:
+
+- **Administración → Usuarios → Crear usuario**: el admin pone usuario, correo y contraseña.
+- **Administración → Usuarios → Invitaciones**: el admin elige vistas y módulos y obtiene un enlace de un solo uso para enviar por WhatsApp o correo. La persona elige su contraseña. Detalles en [permisos](permisos.md#cuentas-e-invitaciones).
+
+## Integración continua
+
+`.github/workflows/ci.yml` corre en cada push y pull request:
+
+| Trabajo | Qué hace |
+|---|---|
+| Backend | `ruff check app tests`, `pytest` con SQLite y otra vez con PostgreSQL 15 |
+| Frontend | `npm ci`, `npm run lint`, build de administración y de músicos |
+| Imágenes Docker | `docker build` del backend y de las dos apps (sin publicar) |
+
+Para correr lo mismo en local: `./scripts/test.sh` (backend y builds) y `docker compose build`.
 
 ## Datos
 
@@ -98,6 +117,10 @@ Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `arc
 - `backend/tests/test_permission_rules.py`: cada regla de [permisos](permisos.md) (401 / 403 / 200). Falla si se agrega una regla sin su caso.
 - `backend/tests/test_cross_module.py`: flujos entre módulos (cronograma de alabanza → setlist, asistencia de culto).
 - `backend/tests/test_music_status.py`: estado y etiquetas de canciones.
+- `backend/tests/test_no_duplicates.py`: un reporte de asistencia por culto; un espacio no se reserva dos veces en horarios que se cruzan.
+- `backend/tests/test_invitations.py`: registro solo por invitación, un solo uso, vencimiento, correo, primera cuenta.
+- `backend/tests/test_signed_files.py`: PDF y multipistas con sesión; URL firmadas.
+- Las pruebas crean usuarios con `backend/tests/helpers.py` (directo en la base, porque el registro ya no es libre).
 - Contra PostgreSQL: `CHURCH_DATABASE_URL=postgresql+psycopg2://... pytest`.
 
 ## Convenciones de código

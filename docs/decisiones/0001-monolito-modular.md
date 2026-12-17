@@ -21,6 +21,6 @@ Un backend FastAPI con un módulo por dominio, una base de datos PostgreSQL, un 
 ## Pendientes de seguridad heredados
 
 - ~~`people`, `groups` y `comms` sin autenticación~~: desde 2026-12-17 exigen sesión iniciada.
-- `pdfs` y `multitracks` siguen sin autenticación: el navegador carga audios y PDF por URL directa, sin token. Antes de exponer la plataforma: URL firmadas con vencimiento o cookie de sesión.
-- `POST /api/security/auth/register` es público: cualquiera puede crear una cuenta (sin roles ni permisos). Decidir si se cierra, se limita por invitación o se deja.
+- ~~`pdfs` y `multitracks` sin autenticación~~: desde 2026-12-17 exigen sesión; sus archivos se abren con URL firmada que vence (ver [permisos](../permisos.md)).
+- ~~Registro público~~: desde 2026-12-17 las cuentas se crean solo por invitación o las crea un admin; la primera cuenta de una instalación nueva queda como administradora.
 - El secreto JWT debe definirse siempre (Docker lo exige).

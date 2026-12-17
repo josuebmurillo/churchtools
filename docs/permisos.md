@@ -27,16 +27,45 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | music | `/repertoires` | `music:setlist` |
 | music | `/repertoire-songs` | `music:setlist` |
 
-## Módulos que exigen sesión (sin permiso concreto)
+### Lectura con otro permiso
 
-`people`, `groups` y `comms` (`SESSION_REQUIRED_MODULES`) guardan datos personales: piden un token válido (401 si falta o es inválido), pero no un permiso concreto. `/health` sigue público.
+Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en `events` `/events` y `/event-schedules` se permite también con `music:general`, `music:ensayo` o `music:setlist` (`READ_ALTERNATIVE_PERMISSIONS`). Crear o cambiar eventos sigue pidiendo `volunteers:eventos`.
 
-## Módulos públicos
+## Módulos que exigen sesión (sin permiso concreto para leer)
 
-`pdfs` y `multitracks` siguen públicos a propósito: el navegador carga sus audios y PDF por URL directa (`<audio src>`, enlaces) sin encabezado `Authorization`, y la carga de multipistas usa `fetch` sin token. Exigir sesión ahí rompería el ensayo. Para protegerlos hace falta URL firmada o cookie de sesión; ver pendientes en la [decisión 0001](decisiones/0001-monolito-modular.md).
+| Módulo | Leer | Subir / borrar |
+|---|---|---|
+| people, groups, comms | sesión | sesión |
+| pdfs, multitracks | sesión | `music:canciones` |
+
+Piden un token válido (401 si falta o es inválido). `/health` sigue público.
+
+## Archivos con URL firmada (PDF y audio)
+
+El navegador carga los PDF y los audios con `<iframe>`, `<audio>` y WaveSurfer, que no envían `Authorization`. Por eso la API entrega la URL de cada archivo firmada (`?exp=…&sig=…`, HMAC con `SECURITY_SECRET_KEY`):
+
+- Rutas que aceptan firma: `/api/pdfs/pdfs/{id}/file`, `/api/multitracks/stems/{id}/file`, `/api/multitracks/songs/{id}/guide/file` y `/mix/file`. Solo `GET`/`HEAD`.
+- La firma vence a las 12 horas (`SIGNED_URL_TTL_SECONDS`) y solo vale para ese archivo. Una firma alterada, vencida o de otro archivo da 401. Con sesión, el archivo se abre también sin firma.
+- Las canciones guardan el enlace a su PDF sin firma y lo devuelven firmado al leerlas.
+- Código: `backend/app/core/signed_urls.py`. Pruebas: `backend/tests/test_signed_files.py`.
 
 Cada regla tiene su prueba en `backend/tests/test_permission_rules.py`.
 
+## Cuentas e invitaciones
+
+Nadie puede registrarse por su cuenta. Las cuentas se crean de dos formas:
+
+1. **Un admin crea la cuenta** (Administración → Usuarios → Crear usuario; `POST /api/security/users`).
+2. **Invitación**: un admin crea una invitación (Usuarios → Invitaciones) con las vistas y módulos que tendrá la persona, un correo opcional y un vencimiento (1–30 días). Recibe un enlace `…/?invitacion=CODIGO` que sirve una sola vez; la persona elige su contraseña y entra. Solo se guarda el hash del código.
+
+`POST /api/security/auth/register` exige `invitation_code`: sin código → 403, inexistente → 404, usada/vencida/anulada → 410, correo distinto al de la invitación → 400. La cuenta recibe los roles y permisos de la invitación (no se aceptan del formulario).
+
+**Excepción, primera cuenta:** en una instalación sin ninguna cuenta (`GET /api/security/auth/setup-status` → `needs_setup: true`), la pantalla de inicio ofrece crear la cuenta de administración sin invitación. Queda con los roles `admin` y `music` y todos los permisos.
+
+El enlace de invitación apunta a la app que corresponde: una invitación solo para Músicos abre la app de músicos. Las direcciones salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` (ver [desarrollo](desarrollo.md)).
+
+Pruebas: `backend/tests/test_invitations.py`.
+
 ## Permisos de administración
 
-`security` exige rol `admin` para administrar usuarios, roles y permisos. El registro de usuarios (`POST /api/security/auth/register`) es público.
+`security` exige rol `admin` para administrar usuarios, roles, permisos e invitaciones.
