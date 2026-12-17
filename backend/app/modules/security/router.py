@@ -220,6 +220,9 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserModel:
         user = db.get(UserModel, int(user_id))
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        if not user.active:
+            # Una cuenta desactivada deja de funcionar ya, no cuando vence su token.
+            raise HTTPException(status_code=401, detail="User inactive")
         return user
 
 
@@ -864,6 +867,13 @@ def login(payload: LoginRequest):
         return Token(access_token=token)
 
 
+@router.post("/auth/refresh", response_model=Token)
+def refresh_token(current_user: UserModel = Depends(get_current_user)):
+    """Entrega un token nuevo a quien tiene uno vigente. El frontend lo pide mientras la persona usa
+    la app, así la sesión no se corta en medio de un ensayo. Un token vencido no se renueva."""
+    return Token(access_token=create_access_token({"sub": str(current_user.id)}))
+
+
 @router.get("/auth/me", response_model=UserPublic)
 def me(current_user: UserModel = Depends(get_current_user)):
     with SessionLocal() as db:
@@ -888,7 +898,7 @@ def permission_names_from_authorization(authorization: str) -> set[str]:
         raise HTTPException(status_code=401, detail="Authentication required")
     with SessionLocal() as db:
         user = db.get(UserModel, int(user_id))
-        if not user:
+        if not user or not user.active:
             raise HTTPException(status_code=401, detail="Authentication required")
         public = build_user_public(db, user)
     names: set[str] = set()

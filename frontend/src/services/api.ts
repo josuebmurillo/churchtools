@@ -107,14 +107,30 @@ export function clearAuthUser() {
   localStorage.removeItem('auth_user')
 }
 
+/** Se emite cuando una petición con sesión recibe 401: la app pide la contraseña sin cerrar la vista. */
+export const SESSION_EXPIRED_EVENT = 'church:session-expired'
+let sessionExpiredNotified = false
+
+export const notifySessionExpired = () => {
+  if (sessionExpiredNotified) return
+  sessionExpiredNotified = true
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
+export const resetSessionExpired = () => {
+  sessionExpiredNotified = false
+}
+
 /** fetch con el token de sesión; devuelve la respuesta tal cual (para quien maneja status y cuerpo). */
-export const authFetch = (url: string, options: RequestInit = {}): Promise<Response> => {
+export const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
   const token = getAuthToken()
   const headers = new Headers(options.headers || {})
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`)
   }
-  return fetch(url, { ...options, headers })
+  const response = await fetch(url, { ...options, headers })
+  if (response.status === 401 && token) notifySessionExpired()
+  return response
 }
 
 export const fetchJson = async <T,>(url: string, options: RequestInit = {}): Promise<T> => {
@@ -127,13 +143,13 @@ export const fetchJson = async <T,>(url: string, options: RequestInit = {}): Pro
   if (!response.ok) {
     const detail = await response.text()
     if (response.status === 401) {
-      clearAuthToken()
-      clearAuthUser()
-      localStorage.removeItem('auth')
-      throw new Error('Sesion expirada. Inicia sesion nuevamente.')
+      // No se borra nada: la app muestra "Tu sesión venció" y, al volver a entrar, todo sigue donde estaba.
+      if (token) notifySessionExpired()
+      throw new Error('Tu sesión venció. Vuelve a entrar para continuar.')
     }
     throw new Error(detail || `HTTP ${response.status}`)
   }
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 

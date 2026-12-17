@@ -159,6 +159,15 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     staleTime: 1000 * 60,
   });
 
+  // Mientras suenan las multipistas la sesión se mantiene viva (ver services/session.ts).
+  useEffect(() => {
+    const flags = window as unknown as { __churchAudioPlaying?: boolean };
+    flags.__churchAudioPlaying = mixerPlaying;
+    return () => {
+      flags.__churchAudioPlaying = false;
+    };
+  }, [mixerPlaying]);
+
   // Guardar stems en zustand store
   const setStems = useStemStore((state: StemState) => state.setStems);
   useEffect(() => {

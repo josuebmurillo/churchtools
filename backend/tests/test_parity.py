@@ -40,6 +40,7 @@ def test_no_unexpected_business_routes():
     # Rutas nuevas desde el monolito (no existían en los microservicios).
     added_routes = {
         ("GET", "/api/security/auth/setup-status"),
+        ("POST", "/api/security/auth/refresh"),
         ("GET", "/api/security/auth/invitations/{code}"),
         ("GET", "/api/security/invitations"),
         ("POST", "/api/security/invitations"),

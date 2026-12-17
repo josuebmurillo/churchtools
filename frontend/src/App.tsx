@@ -4,6 +4,8 @@ import './App.css'
 import AdminApp from './pages/AdminApp'
 import LoginPage from './pages/LoginPage'
 import { withQueryClientProvider } from './utils/withQueryClientProvider'
+import SessionExpiredDialog from './components/SessionExpiredDialog'
+import { SESSION_EXPIRED_EVENT, resetSessionExpired, startSessionKeeper } from './services/session'
 import { clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from './services/api'
 const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
@@ -64,6 +66,25 @@ const App = () => {
     }
   }, [isAuthenticated])
 
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const onExpired = () => setSessionExpired(true)
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
+    const stopKeeper = startSessionKeeper()
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
+      stopKeeper()
+    }
+  }, [isAuthenticated])
+
+  const logoutFromDialog = () => {
+    setSessionExpired(false)
+    resetSessionExpired()
+    handleLogout()
+  }
+
   if (!isAuthenticated) {
     return <LoginPage onLogin={handleLogin} variant={APP_VARIANT} />
   }
@@ -78,6 +99,9 @@ const App = () => {
         <MusicAppWithProvider onLogout={handleLogout} />
       ) : (
         <AdminApp onLogout={handleLogout} />
+      )}
+      {sessionExpired && (
+        <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={logoutFromDialog} />
       )}
     </ErrorBoundary>
   )
