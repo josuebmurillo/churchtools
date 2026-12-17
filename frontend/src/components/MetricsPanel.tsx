@@ -3,6 +3,7 @@ import { Bar, Doughnut, Line } from 'react-chartjs-2'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
 import type { AttendanceSnapshot, Event } from '../types'
+import { toLocalDateKey } from '../utils/calendar'
 import type { ChartData, ChartOptions } from 'chart.js'
 
 type MetricsPanelProps = {
@@ -58,7 +59,7 @@ const MetricsPanel = ({
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : false
   )
   const [attendanceForm, setAttendanceForm] = useState({
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: toLocalDateKey(new Date()),
     event_id: '',
     total_visitantes: '',
     total_servidores: '',
@@ -106,7 +107,7 @@ const MetricsPanel = ({
       }
       setEditingAttendanceId(null)
       setAttendanceForm({
-        fecha: new Date().toISOString().slice(0, 10),
+        fecha: toLocalDateKey(new Date()),
         event_id: '',
         total_visitantes: '',
         total_servidores: '',
@@ -182,7 +183,7 @@ const MetricsPanel = ({
             {editingAttendanceId && (
               <button className="action-button ghost" type="button" onClick={() => {
                 setEditingAttendanceId(null)
-                setAttendanceForm({ fecha: new Date().toISOString().slice(0, 10), event_id: '', total_visitantes: '', total_servidores: '' })
+                setAttendanceForm({ fecha: toLocalDateKey(new Date()), event_id: '', total_visitantes: '', total_servidores: '' })
               }}>
                 Cancelar edición
               </button>

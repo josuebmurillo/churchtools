@@ -12,7 +12,13 @@ import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import type { Event, EventSchedule, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
-import { buildCalendarDays } from '../utils/calendar'
+import {
+  buildCalendarDays,
+  dateKeyOf,
+  formatShortDate,
+  relativeDayLabel,
+  toLocalDateKey,
+} from '../utils/calendar'
 import {
   SONG_STATUSES,
   SONG_STATUS_LABELS,
@@ -28,6 +34,10 @@ import SongLibrary from '../components/SongLibrary'
 type MusicAppProps = {
   onLogout: () => void
 }
+
+/** Día del culto: la fecha del evento o, si no tiene, la del cronograma. */
+const eventDateKey = (item: { date: string; schedule: EventSchedule }) =>
+  dateKeyOf(item.date) || dateKeyOf(item.schedule.inicio)
 
 type StemMixerConfig = {
   volume: number
@@ -233,6 +243,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [guideAudioBySongId, setGuideAudioBySongId] = useState<Record<number, MultitrackGuideAudio | null>>({})
   const [analysisStatusBySongId, setAnalysisStatusBySongId] = useState<Record<number, MultitrackAnalysisStatus | null>>({})
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null)
+  const [showPastRehearsals, setShowPastRehearsals] = useState(false)
   const [focusedSongId, setFocusedSongId] = useState<number | null>(null)
   const [libraryPracticeSongId, setLibraryPracticeSongId] = useState<number | null>(null)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('event')
@@ -761,7 +772,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }
 
     rehearsalCards.forEach((item) => {
-      const dateKey = item.date || item.schedule.inicio?.split('T')[0] || ''
+      // La clave del calendario es solo el día (YYYY-MM-DD); event.date trae también la hora.
+      const dateKey = eventDateKey(item)
       if (!dateKey) return
       addItem(dateKey, {
         id: `worship-calendar-${item.schedule.id}`,
@@ -777,15 +789,27 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return map
   }, [rehearsalCards])
 
+  const todayKey = toLocalDateKey(new Date())
+  const upcomingRehearsalCards = useMemo(
+    () => rehearsalCards.filter((item) => eventDateKey(item) >= todayKey),
+    [rehearsalCards, todayKey]
+  )
+  const pastRehearsalCards = useMemo(
+    () => rehearsalCards.filter((item) => eventDateKey(item) < todayKey).reverse(),
+    [rehearsalCards, todayKey]
+  )
+
   useEffect(() => {
     if (rehearsalCards.length === 0) {
       setSelectedEventId(null)
       return
     }
     if (!selectedEventId || !rehearsalCards.some((item) => item.schedule.event_id === selectedEventId)) {
-      setSelectedEventId(rehearsalCards[0].schedule.event_id)
+      // Por defecto, el próximo culto (no el más antiguo).
+      const next = upcomingRehearsalCards[0] ?? rehearsalCards[rehearsalCards.length - 1]
+      setSelectedEventId(next.schedule.event_id)
     }
-  }, [rehearsalCards, selectedEventId])
+  }, [rehearsalCards, upcomingRehearsalCards, selectedEventId])
 
   const selectedRehearsal = useMemo(() => {
     if (!selectedEventId) return rehearsalCards[0] ?? null
@@ -3366,22 +3390,56 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               className="module-panel--full"
             >
               {schedules.loading || events.loading ? (
-                <div className="table-row loading">Cargando ensayos...</div>
+                <div className="table-row loading">Cargando cultos...</div>
               ) : rehearsalCards.length === 0 ? (
-                <div className="table-row loading">No hay ensayos programados.</div>
+                <div className="music-empty-state">
+                  <strong>No hay cultos con Alabanza y Adoración</strong>
+                  <span>
+                    Cuando un evento tenga en su cronograma un bloque de tipo “Alabanza y Adoración”, aparecerá aquí con su
+                    setlist.
+                  </span>
+                </div>
               ) : (
+                <>
+                {upcomingRehearsalCards.length === 0 && (
+                  <div className="music-empty-state">
+                    <strong>No hay cultos próximos</strong>
+                    <span>Los cultos anteriores siguen disponibles abajo.</span>
+                  </div>
+                )}
                 <div className="music-rehearsal-grid">
-                  {rehearsalCards.map((item) => {
+                  {(showPastRehearsals
+                    ? [...upcomingRehearsalCards, ...pastRehearsalCards]
+                    : upcomingRehearsalCards.slice(0, 8)
+                  ).map((item) => {
                     const isActive = selectedRehearsal?.schedule.id === item.schedule.id
+                    const dayKey = eventDateKey(item)
+                    const relative = relativeDayLabel(dayKey, todayKey)
+                    const isPast = dayKey < todayKey
                     return (
                       <article
                         key={`rehearsal-card-${item.schedule.id}`}
-                        className={`music-rehearsal-card ${isActive ? 'active' : ''}`}
+                        className={`music-rehearsal-card ${isActive ? 'active' : ''} ${isPast ? 'is-past' : ''}`}
                       >
+                        <div className="music-rehearsal-card__date">
+                          <span className="music-rehearsal-card__day">{formatShortDate(dayKey)}</span>
+                          {relative && (
+                            <span className={`music-rehearsal-card__relative ${relative === 'Hoy' ? 'is-today' : ''}`}>
+                              {relative}
+                            </span>
+                          )}
+                        </div>
                         <strong>{item.eventName}</strong>
-                        <span>Fecha: {item.date || 'Sin fecha'}</span>
-                        <span>Horario: {item.startTime} - {item.endTime}</span>
-                        <span>Setlist: {item.songsCount} canciones</span>
+                        <span className="music-rehearsal-card__time">
+                          Alabanza {item.startTime} – {item.endTime}
+                        </span>
+                        <span
+                          className={`music-rehearsal-card__count ${item.songsCount === 0 ? 'is-empty' : ''}`}
+                        >
+                          {item.songsCount === 0
+                            ? 'Setlist sin canciones'
+                            : `${item.songsCount} ${item.songsCount === 1 ? 'canción' : 'canciones'} en el setlist`}
+                        </span>
                         <div className="music-library-actions">
                           <button
                             className="action-button ghost music-card-action"
@@ -3407,13 +3465,26 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                               handleSectionChange('setlist')
                             }}
                           >
-                            Editar setlist
+                            {item.songsCount === 0 ? 'Armar setlist' : 'Editar setlist'}
                           </button>
                         </div>
                       </article>
                     )
                   })}
                 </div>
+                {(pastRehearsalCards.length > 0 || upcomingRehearsalCards.length > 8) && (
+                  <button
+                    type="button"
+                    className="action-button ghost music-rehearsal-toggle"
+                    onClick={() => setShowPastRehearsals((value) => !value)}
+                    aria-expanded={showPastRehearsals}
+                  >
+                    {showPastRehearsals
+                      ? 'Mostrar solo los próximos'
+                      : `Ver todos (${upcomingRehearsalCards.length} próximos, ${pastRehearsalCards.length} anteriores)`}
+                  </button>
+                )}
+                </>
               )}
             </Panel>
 
@@ -3463,15 +3534,18 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       return <div key={`music-calendar-empty-${index}`} className="calendar-day calendar-day--empty" />
                     }
 
-                    const dateKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+                    const dateKey = toLocalDateKey(day)
                     const items = worshipCalendarItemsByDate.get(dateKey) ?? []
+                    const isToday = dateKey === todayKey
                     return (
-                      <div key={`music-calendar-day-${dateKey}`} className="calendar-day">
+                      <div
+                        key={`music-calendar-day-${dateKey}`}
+                        className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
+                        aria-current={isToday ? 'date' : undefined}
+                      >
                         <div className="calendar-day__header">{day.getDate()}</div>
                         <div className="calendar-day__events">
-                          {items.length === 0 ? (
-                            <span className="muted">Sin eventos</span>
-                          ) : (
+                          {items.length === 0 ? null : (
                             items.map((item) => (
                               <button
                                 key={item.id}
@@ -3538,7 +3612,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                                 <span>Repertorio #{item.id}</span>
                               </div>
                             </td>
-                            <td>{item.date}</td>
+                            <td>{formatShortDate(item.date)}</td>
                             <td>
                               {item.songs.length === 0 ? (
                                 <span className="muted">Sin canciones</span>
@@ -3575,11 +3649,26 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   {rehearsalCards.length === 0 ? (
                     <option value="">Sin eventos disponibles</option>
                   ) : (
-                    rehearsalCards.map((item) => (
-                      <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
-                        {item.eventName} · {item.date || 'Sin fecha'} · {item.startTime}
-                      </option>
-                    ))
+                    <>
+                      {upcomingRehearsalCards.length > 0 && (
+                        <optgroup label="Próximos">
+                          {upcomingRehearsalCards.map((item) => (
+                            <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
+                              {formatShortDate(eventDateKey(item))} · {item.eventName} · {item.startTime}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {pastRehearsalCards.length > 0 && (
+                        <optgroup label="Anteriores">
+                          {pastRehearsalCards.map((item) => (
+                            <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
+                              {formatShortDate(eventDateKey(item))} · {item.eventName} · {item.startTime}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
                   )}
                 </select>
               </label>

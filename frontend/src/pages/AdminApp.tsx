@@ -25,7 +25,7 @@ import Panel from '../components/Panel'
 import TrackingPanel from '../components/TrackingPanel'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
-import { buildCalendarDays, buildCalendarItemsByDate } from '../utils/calendar'
+import { buildCalendarDays, buildCalendarItemsByDate, toLocalDateKey } from '../utils/calendar'
 import {
   buildAgePyramid,
   buildGenderDoughnut,
@@ -197,7 +197,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     id: '',
     solicitante_person_id: '',
     consejero_person_id: '',
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: toLocalDateKey(new Date()),
     motivo: '',
     observaciones: '',
     estado: 'abierta',
@@ -552,28 +552,41 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     return map
   }, [reservations.data])
 
+  // Resumen: solo lo que todavía se puede atender (de hoy en adelante).
+  const todayKey = toLocalDateKey(new Date())
   const upcomingEvents = useMemo(() => {
-    const todayKey = new Date().toISOString().split('T')[0]
+    const limit = new Date()
+    limit.setDate(limit.getDate() + 7)
+    const limitKey = toLocalDateKey(limit)
     return events.data
-      .filter((event) => event.date && event.date >= todayKey)
+      .filter((event) => {
+        const day = (event.date ?? '').split('T')[0]
+        return day >= todayKey && day <= limitKey
+      })
       .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
-      .slice(0, 5)
-  }, [events.data])
+  }, [events.data, todayKey])
 
   const pendingReservations = useMemo(
     () =>
-      reservations.data.filter(
-        (reservation) => (reservation.estado ?? '').toLowerCase() === 'pendiente'
-      ),
-    [reservations.data]
+      reservations.data
+        .filter(
+          (reservation) =>
+            (reservation.estado ?? '').toLowerCase() === 'pendiente' &&
+            (reservation.inicio ?? '').split('T')[0] >= todayKey
+        )
+        .sort((a, b) => (a.inicio ?? '').localeCompare(b.inicio ?? '')),
+    [reservations.data, todayKey]
   )
 
   const eventsWithoutReservation = useMemo(() => {
     const reservedEventIds = new Set(
       reservations.data.map((reservation) => reservation.event_id).filter(Boolean) as number[]
     )
-    return events.data.filter((event) => !reservedEventIds.has(event.id)).slice(0, 5)
-  }, [events.data, reservations.data])
+    return events.data
+      .filter((event) => !reservedEventIds.has(event.id) && (event.date ?? '').split('T')[0] >= todayKey)
+      .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
+      .slice(0, 5)
+  }, [events.data, reservations.data, todayKey])
 
   const participationChart = useMemo(
     () => buildAttendanceChart(attendanceHistory.data),
@@ -632,7 +645,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         id: '',
         solicitante_person_id: '',
         consejero_person_id: '',
-        fecha: new Date().toISOString().slice(0, 10),
+        fecha: toLocalDateKey(new Date()),
         motivo: '',
         observaciones: '',
         estado: 'abierta',
@@ -663,7 +676,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       id: '',
       solicitante_person_id: '',
       consejero_person_id: '',
-      fecha: new Date().toISOString().slice(0, 10),
+      fecha: toLocalDateKey(new Date()),
       motivo: '',
       observaciones: '',
       estado: 'abierta',

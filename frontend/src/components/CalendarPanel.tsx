@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Event, Facility, Ministry, Person, Reservation } from '../types'
-import type { CalendarItem } from '../utils/calendar'
+import { toLocalDateKey, type CalendarItem } from '../utils/calendar'
 
 type CalendarEventForm = {
   id: string
@@ -527,12 +527,15 @@ const CalendarPanel = ({
               <div key={`calendar-empty-${index}`} className="calendar-day calendar-day--empty" />
             )
           }
-          const dateKey = day.toISOString().split('T')[0]
+          // Fecha local: toISOString() pasa a UTC y puede correr el día.
+          const dateKey = toLocalDateKey(day)
           const items = calendarItemsByDate.get(dateKey) ?? []
+          const isToday = dateKey === toLocalDateKey(new Date())
           return (
             <div
               key={`calendar-day-${dateKey}`}
-              className="calendar-day"
+              className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
+              aria-current={isToday ? 'date' : undefined}
               onClick={() => onDayClick(dateKey)}
               role="button"
               tabIndex={0}
