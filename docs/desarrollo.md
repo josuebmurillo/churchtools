@@ -51,6 +51,42 @@ docker compose logs -f backend
 
 Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La imagen crece varios GB.
 
+### Puertos y HTTPS
+
+| Servicio | HTTP | HTTPS |
+|---|---|---|
+| `frontend` (administración) | 8080 → redirige a `https://localhost/` | 443 |
+| `music-frontend` (músicos) | 8081 → redirige a `https://localhost:8443/` | 8443 |
+| `backend` | 8000 | — |
+
+`frontend/nginx.conf` es una plantilla de la imagen oficial de nginx: la variable `HTTPS_PORT` (por defecto `443`, `8443` para `music-frontend` en `docker-compose.yml`) arma la redirección. Si cambias el puerto HTTPS publicado, cambia también `HTTPS_PORT`.
+
+## Primer usuario
+
+No hay usuarios por defecto. Regístrate desde la pantalla de inicio con el usuario `admin` o el correo `admin@iglesia.com` y reinicia el backend (`docker compose restart backend`): al arrancar le asigna los roles `admin` y `music` y todos los permisos. Otros usuarios reciben roles desde Administración → Usuarios.
+
+## Datos
+
+Los scripts corren contra la API (no tocan la base directamente) y leen la contraseña de `CHURCH_PASSWORD`.
+
+| Script | Qué hace |
+|---|---|
+| `scripts/import_repertorio.py <excel> [--dry-run]` | Importa el repertorio de canciones (hojas de estado y de etiquetas) a la biblioteca. Idempotente: volver a correrlo actualiza sin duplicar. |
+| `scripts/demo_data_manager.py analyze` | Cuenta registros por recurso. |
+| `scripts/demo_data_manager.py refresh-demo --yes` | **Borra** todo menos la biblioteca de canciones y el usuario `admin`, y genera datos de prueba: 96 personas, 8 ministerios, cultos de 4 semanas atrás a 6 adelante con cronograma y setlist, asistencia, consejerías, proveedores, reservas y turnos. |
+| `scripts/smoke_test.py` | Verifica el stack en marcha: salud de los 14 módulos, rechazo sin sesión, login y una lectura por módulo. |
+
+Ejemplo dentro de la red de Docker:
+
+```bash
+docker run --rm --network churchtools_default -e CHURCH_PASSWORD -v "$PWD/scripts:/scripts:ro" python:3.11-slim \
+  python /scripts/smoke_test.py --base-url http://backend:8000/api
+```
+
+## Biblioteca de canciones: estado y etiquetas
+
+Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `archivada`, `en_pausa`, o ninguno) y **varias etiquetas** (`navidad`, `resurreccion`, `follow_me`). `GET /api/music/songs` acepta `?status=` y `?tag=`. Las columnas nuevas de `songs` se agregan solas al arrancar (`ensure_song_columns`). En el frontend, las etiquetas y textos están en `frontend/src/utils/songStatus.ts`.
+
 ## Pruebas
 
 ```bash
@@ -58,10 +94,15 @@ Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La i
 ```
 
 - `backend/tests/test_parity.py`: comprueba que todas las rutas de la versión de microservicios siguen montadas.
-- `backend/tests/test_permissions.py`: verifica autenticación y permisos de extremo a extremo.
+- `backend/tests/test_permissions.py`: autenticación de extremo a extremo y módulos que exigen sesión.
+- `backend/tests/test_permission_rules.py`: cada regla de [permisos](permisos.md) (401 / 403 / 200). Falla si se agrega una regla sin su caso.
+- `backend/tests/test_cross_module.py`: flujos entre módulos (cronograma de alabanza → setlist, asistencia de culto).
+- `backend/tests/test_music_status.py`: estado y etiquetas de canciones.
 - Contra PostgreSQL: `CHURCH_DATABASE_URL=postgresql+psycopg2://... pytest`.
 
 ## Convenciones de código
 
-- Backend: `ruff check` y `ruff format` (configuración en `backend/pyproject.toml`).
-- Frontend: `npm run lint` (ESLint). Hay errores pendientes; no bloquean la compilación.
+- Backend: `ruff check` y `ruff format` (configuración en `backend/pyproject.toml`; versión fijada en `requirements-dev.txt`).
+- Frontend: `npm run lint` (ESLint). Sin errores; quedan 8 avisos `react-hooks/exhaustive-deps`, casi todos en el motor de audio de multipista, donde agregar dependencias puede reiniciar la reproducción.
+- Fechas en el frontend: usar `toLocalDateKey`, `dateKeyOf` y `formatShortDate` de `utils/calendar.ts`. No usar `toISOString()` para "hoy": pasa a UTC y en Costa Rica, después de las 18:00, da el día siguiente.
+- `.gitattributes` fuerza LF en `*.sh`, `*.conf` y `Dockerfile`, que corren en contenedores Linux.

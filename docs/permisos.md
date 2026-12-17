@@ -27,7 +27,15 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | music | `/repertoires` | `music:setlist` |
 | music | `/repertoire-songs` | `music:setlist` |
 
-Los módulos no listados (people, groups, comms, pdfs, multitracks) son públicos en la configuración actual; ver pendientes de seguridad en la [decisión 0001](decisiones/0001-monolito-modular.md).
+## Módulos que exigen sesión (sin permiso concreto)
+
+`people`, `groups` y `comms` (`SESSION_REQUIRED_MODULES`) guardan datos personales: piden un token válido (401 si falta o es inválido), pero no un permiso concreto. `/health` sigue público.
+
+## Módulos públicos
+
+`pdfs` y `multitracks` siguen públicos a propósito: el navegador carga sus audios y PDF por URL directa (`<audio src>`, enlaces) sin encabezado `Authorization`, y la carga de multipistas usa `fetch` sin token. Exigir sesión ahí rompería el ensayo. Para protegerlos hace falta URL firmada o cookie de sesión; ver pendientes en la [decisión 0001](decisiones/0001-monolito-modular.md).
+
+Cada regla tiene su prueba en `backend/tests/test_permission_rules.py`.
 
 ## Permisos de administración
 
