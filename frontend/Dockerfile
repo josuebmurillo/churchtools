@@ -10,7 +10,10 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Plantilla: el entrypoint de nginx genera /etc/nginx/conf.d/default.conf sustituyendo ${HTTPS_PORT}.
+COPY nginx.conf /etc/nginx/templates/default.conf.template
+# Puerto HTTPS publicado en el host, usado en la redirección desde HTTP.
+ENV HTTPS_PORT=443
 # Los certificados NO se copian a la imagen: se montan en tiempo de ejecución.
 EXPOSE 80 443
 CMD ["nginx", "-g", "daemon off;"]

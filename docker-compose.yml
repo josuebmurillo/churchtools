@@ -60,6 +60,9 @@ services:
       context: ./frontend
       args:
         VITE_APP_VARIANT: music
+    environment:
+      # Debe coincidir con el puerto del host mapeado a 443 (redirección HTTP→HTTPS).
+      HTTPS_PORT: "8443"
     ports:
       - "8081:80"
       - "8443:443"
