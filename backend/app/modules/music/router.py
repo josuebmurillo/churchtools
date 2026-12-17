@@ -28,8 +28,10 @@ class SongModel(Base):
     chord_chart_pdf_url = Column(String, nullable=True)
     youtube_url = Column(String, nullable=True)
     lyrics_markdown = Column(Text, nullable=True)
-    # Etiqueta de estado en el repertorio (ver SONG_STATUSES).
+    # Estado en el repertorio (uno solo, ver SONG_STATUSES).
     status = Column(String, nullable=True, index=True)
+    # Etiquetas adicionales (varias, ver SONG_TAGS), guardadas separadas por coma.
+    tags_csv = Column("tags", String, nullable=True)
     version_artist = Column(String, nullable=True)
     category = Column(String, nullable=True)
     genre = Column(String, nullable=True)
@@ -37,6 +39,16 @@ class SongModel(Base):
     original_year = Column(String, nullable=True)
     version_year = Column(String, nullable=True)
     notes = Column(Text, nullable=True)
+
+    @property
+    def tags(self) -> list[str]:
+        return [tag for tag in (self.tags_csv or "").split(",") if tag]
+
+    @tags.setter
+    def tags(self, values: list[str] | None) -> None:
+        # Sin duplicados y en el orden canónico de SONG_TAGS.
+        chosen = set(values or [])
+        self.tags_csv = ",".join(tag for tag in SONG_TAGS if tag in chosen) or None
 
 
 class RepertoireModel(Base):
@@ -65,19 +77,13 @@ def init_db():
         db.commit()
 
 
-# Etiquetas de estado de una canción en el repertorio: ciclo de vida (activa ... en_pausa),
-# temporada (navidad, resurreccion) y el repertorio "Follow Me". Cada canción tiene una sola.
-SongStatus = Literal[
-    "activa",
-    "en_implementacion",
-    "legado",
-    "archivada",
-    "en_pausa",
-    "navidad",
-    "resurreccion",
-    "follow_me",
-]
+# Estado de una canción en el repertorio (ciclo de vida): uno por canción.
+SongStatus = Literal["activa", "en_implementacion", "legado", "archivada", "en_pausa"]
 SONG_STATUSES: tuple[str, ...] = get_args(SongStatus)
+
+# Etiquetas que se suman al estado: temporadas y el repertorio "Follow Me". Varias por canción.
+SongTag = Literal["navidad", "resurreccion", "follow_me"]
+SONG_TAGS: tuple[str, ...] = get_args(SongTag)
 
 
 class SongCreate(BaseModel):
@@ -89,6 +95,7 @@ class SongCreate(BaseModel):
     youtube_url: Optional[str] = None
     lyrics_markdown: Optional[str] = None
     status: Optional[SongStatus] = None
+    tags: list[SongTag] = []
     version_artist: Optional[str] = None
     category: Optional[str] = None
     genre: Optional[str] = None
@@ -104,6 +111,7 @@ SONG_EXTRA_COLUMNS = {
     "youtube_url": "VARCHAR",
     "lyrics_markdown": "TEXT",
     "status": "VARCHAR",
+    "tags": "VARCHAR",
     "version_artist": "VARCHAR",
     "category": "VARCHAR",
     "genre": "VARCHAR",
@@ -297,13 +305,16 @@ def health():
     return {"status": "ok", "service": "music"}
 
 
-@router.get("/songs")
-def list_songs(status: Optional[SongStatus] = None):
+@router.get("/songs", response_model=list[Song])
+def list_songs(status: Optional[SongStatus] = None, tag: Optional[SongTag] = None):
     with SessionLocal() as db:
         query = db.query(SongModel)
         if status is not None:
             query = query.filter(SongModel.status == status)
-        return query.all()
+        songs = query.all()
+        if tag is not None:
+            songs = [song for song in songs if tag in song.tags]
+        return songs
 
 
 @router.post("/songs", response_model=Song)

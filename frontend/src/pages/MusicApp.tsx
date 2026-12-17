@@ -12,7 +12,16 @@ import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import type { Event, EventSchedule, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import { buildCalendarDays } from '../utils/calendar'
-import { SONG_STATUSES, SONG_STATUS_LABELS, isSongStatus, type SongStatus } from '../utils/songStatus'
+import {
+  SONG_STATUSES,
+  SONG_STATUS_LABELS,
+  SONG_TAGS,
+  SONG_TAG_LABELS,
+  isSongStatus,
+  songTagsOf,
+  type SongStatus,
+  type SongTag,
+} from '../utils/songStatus'
 
 type MusicAppProps = {
   onLogout: () => void
@@ -95,6 +104,7 @@ const EMPTY_SONG_FORM = {
   youtube: '',
   lyrics: '',
   status: '' as SongStatus | '',
+  tags: [] as SongTag[],
   versionArtist: '',
   category: '',
   genre: '',
@@ -104,7 +114,23 @@ const EMPTY_SONG_FORM = {
   notes: '',
 }
 
-type SongStatusFilter = SongStatus | 'todas' | 'sin_etiqueta'
+// Filtro de la biblioteca: todas, un estado, una etiqueta o canciones sin estado.
+type SongStatusFilter = SongStatus | SongTag | 'todas' | 'sin_estado'
+const SONG_FILTERS: SongStatusFilter[] = ['todas', ...SONG_STATUSES, ...SONG_TAGS, 'sin_estado']
+const songFilterLabel = (filter: SongStatusFilter): string =>
+  filter === 'todas'
+    ? 'Todas'
+    : filter === 'sin_estado'
+      ? 'Sin estado'
+      : isSongStatus(filter)
+        ? SONG_STATUS_LABELS[filter]
+        : SONG_TAG_LABELS[filter]
+const songMatchesFilter = (song: Song, filter: SongStatusFilter): boolean => {
+  if (filter === 'todas') return true
+  if (filter === 'sin_estado') return !isSongStatus(song.status)
+  if (isSongStatus(filter)) return song.status === filter
+  return songTagsOf(song.tags).includes(filter)
+}
 
 const MusicApp = ({ onLogout }: MusicAppProps) => {
   // Estados y setters para mixer y stems
@@ -2303,26 +2329,21 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return () => window.removeEventListener('keydown', handleKeydown)
   }, [activeSection, hasPreviousSong, hasNextSong, moveFocusedSong, showPracticeNavigation])
 
-  const songStatusCounts = useMemo(() => {
-    const counts: Record<SongStatusFilter, number> = {
-      todas: songs.data.length,
-      sin_etiqueta: 0,
-      ...(Object.fromEntries(SONG_STATUSES.map((status) => [status, 0])) as Record<SongStatus, number>),
-    }
-    songs.data.forEach((song) => {
-      counts[isSongStatus(song.status) ? song.status : 'sin_etiqueta'] += 1
-    })
-    return counts
-  }, [songs.data])
+  const songStatusCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        SONG_FILTERS.map((filter) => [
+          filter,
+          songs.data.filter((song) => songMatchesFilter(song, filter)).length,
+        ])
+      ) as Record<SongStatusFilter, number>,
+    [songs.data]
+  )
 
   const filteredSongs = useMemo(() => {
     const query = songSearch.trim().toLowerCase()
     return songs.data
-      .filter((song) => {
-        if (songStatusFilter === 'todas') return true
-        if (songStatusFilter === 'sin_etiqueta') return !isSongStatus(song.status)
-        return song.status === songStatusFilter
-      })
+      .filter((song) => songMatchesFilter(song, songStatusFilter))
       .filter((song) => {
         if (!query) return true
         const text = [
@@ -2332,7 +2353,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
           song.key,
           song.category,
           song.service_section,
-          song.status ? SONG_STATUS_LABELS[song.status] : '',
+          isSongStatus(song.status) ? SONG_STATUS_LABELS[song.status] : '',
+          ...songTagsOf(song.tags).map((tag) => SONG_TAG_LABELS[tag]),
         ]
           .filter(Boolean)
           .join(' ')
@@ -2438,6 +2460,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         youtube_url: normalizedMediaUrl,
         lyrics_markdown: songForm.lyrics.trim() || null,
         status: songForm.status || null,
+        tags: songForm.tags,
         version_artist: songForm.versionArtist.trim() || null,
         category: songForm.category.trim() || null,
         genre: songForm.genre.trim() || null,
@@ -2507,6 +2530,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       youtube: song.youtube_url ?? '',
       lyrics: song.lyrics_markdown ?? '',
       status: isSongStatus(song.status) ? song.status : '',
+      tags: songTagsOf(song.tags),
       versionArtist: song.version_artist ?? '',
       category: song.category ?? '',
       genre: song.genre ?? '',
@@ -3779,14 +3803,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 />
               </label>
               <div className="music-status-filter" role="group" aria-label="Filtrar por etiqueta">
-                {(['todas', ...SONG_STATUSES, 'sin_etiqueta'] as SongStatusFilter[])
-                  .filter(
-                    (filter) =>
-                      filter === 'todas' ||
-                      songStatusCounts[filter] > 0 ||
-                      (filter !== 'sin_etiqueta' && songStatusFilter === filter)
-                  )
-                  .map((filter) => (
+                {SONG_FILTERS.filter(
+                  (filter) =>
+                    filter === 'todas' ||
+                    songStatusCounts[filter] > 0 ||
+                    (filter !== 'sin_estado' && songStatusFilter === filter)
+                ).map((filter) => (
                     <button
                       key={`song-status-filter-${filter}`}
                       type="button"
@@ -3794,14 +3816,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       aria-pressed={songStatusFilter === filter}
                       onClick={() => setSongStatusFilter(filter)}
                     >
-                      {filter === 'todas'
-                        ? 'Todas'
-                        : filter === 'sin_etiqueta'
-                          ? 'Sin etiqueta'
-                          : SONG_STATUS_LABELS[filter]}
+                      {songFilterLabel(filter)}
                       <span className="music-status-chip__count">{songStatusCounts[filter]}</span>
                     </button>
-                  ))}
+                ))}
               </div>
               {songs.loading ? (
                 <div className="table-row loading">Cargando canciones...</div>
@@ -3851,10 +3869,22 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                                       : 'Sin enlace'}
                             </span>
                           </div>
-                          {isSongStatus(song.status) ? (
-                            <span className={`music-status-badge music-status-badge--${song.status}`}>
-                              {SONG_STATUS_LABELS[song.status]}
-                            </span>
+                          {isSongStatus(song.status) || songTagsOf(song.tags).length > 0 ? (
+                            <div className="music-status-badges">
+                              {isSongStatus(song.status) ? (
+                                <span className={`music-status-badge music-status-badge--${song.status}`}>
+                                  {SONG_STATUS_LABELS[song.status]}
+                                </span>
+                              ) : null}
+                              {songTagsOf(song.tags).map((tag) => (
+                                <span
+                                  key={`song-tag-${song.id}-${tag}`}
+                                  className={`music-status-badge music-status-badge--tag music-status-badge--${tag}`}
+                                >
+                                  {SONG_TAG_LABELS[tag]}
+                                </span>
+                              ))}
+                            </div>
                           ) : null}
                           <p>
                             {song.version_artist && song.version_artist !== song.author
@@ -3931,7 +3961,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       />
                     </label>
                     <label className="field">
-                      Etiqueta
+                      Estado
                       <select
                         className="input"
                         value={songForm.status}
@@ -3942,7 +3972,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                           })
                         }
                       >
-                        <option value="">Sin etiqueta</option>
+                        <option value="">Sin estado</option>
                         {SONG_STATUSES.map((status) => (
                           <option key={`song-status-option-${status}`} value={status}>
                             {SONG_STATUS_LABELS[status]}
@@ -3950,6 +3980,26 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                         ))}
                       </select>
                     </label>
+                    <fieldset className="field music-tag-options">
+                      <legend>Etiquetas</legend>
+                      {SONG_TAGS.map((tag) => (
+                        <label key={`song-tag-option-${tag}`} className="music-tag-option">
+                          <input
+                            type="checkbox"
+                            checked={songForm.tags.includes(tag)}
+                            onChange={(event) =>
+                              setSongForm({
+                                ...songForm,
+                                tags: event.target.checked
+                                  ? [...songForm.tags, tag]
+                                  : songForm.tags.filter((current) => current !== tag),
+                              })
+                            }
+                          />
+                          {SONG_TAG_LABELS[tag]}
+                        </label>
+                      ))}
+                    </fieldset>
                     <label className="field">
                       Autor / intérprete original
                       <input

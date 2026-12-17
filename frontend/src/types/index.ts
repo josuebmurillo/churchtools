@@ -1,4 +1,4 @@
-import type { SongStatus } from '../utils/songStatus'
+import type { SongStatus, SongTag } from '../utils/songStatus'
 
 export type Column = {
   key: string
@@ -79,6 +79,7 @@ export type Song = {
   youtube_url?: string | null
   lyrics_markdown?: string | null
   status?: SongStatus | null
+  tags?: SongTag[]
   version_artist?: string | null
   category?: string | null
   genre?: string | null
