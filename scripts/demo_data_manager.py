@@ -22,8 +22,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib import error, request
 
-BASE_URL = "http://localhost:8000"
-AUTH_URL = "http://localhost:8009"
+BASE_URL = "http://localhost:8000/api"
+AUTH_URL = "http://localhost:8000/api/security"
 DEFAULT_IDENTIFIER = "admin@iglesia.com"
 DEFAULT_PASSWORD = "Admin2026"
 
@@ -731,8 +731,8 @@ def _print_counts(title: str, counts: dict[str, int]) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Analyze/reset/seed non-music demo data")
     parser.add_argument("command", choices=["analyze", "reset", "seed", "refresh-demo"])
-    parser.add_argument("--base-url", default=BASE_URL, help="Gateway URL (default: http://localhost:8000)")
-    parser.add_argument("--auth-url", default=AUTH_URL, help="Security service URL (default: http://localhost:8009)")
+    parser.add_argument("--base-url", default=BASE_URL, help="URL base de la API (default: http://localhost:8000/api)")
+    parser.add_argument("--auth-url", default=AUTH_URL, help="URL del módulo de seguridad (default: http://localhost:8000/api/security)")
     parser.add_argument("--identifier", default=DEFAULT_IDENTIFIER, help="Login identifier")
     parser.add_argument("--password", default=DEFAULT_PASSWORD, help="Login password")
     parser.add_argument("--yes", action="store_true", help="Skip destructive operation confirmation")
