@@ -6,6 +6,7 @@ import type { StemState } from '../store/stemStore'
 import WaveSurfer from 'wavesurfer.js'
 // import StemWaveform, { type SectionMarker as StemSectionMarker } from '../components/StemWaveform'
 import Panel from '../components/Panel'
+import ModalPortal from '../components/ModalPortal'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import { useApiData } from '../hooks/useApiData'
@@ -3803,11 +3804,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 />
               </label>
               <div className="music-status-filter" role="group" aria-label="Filtrar por etiqueta">
+                {/* Todos los estados y etiquetas se muestran aunque estén en 0 (p. ej. Navidad);
+                    "Sin estado" solo si hay canciones así. */}
                 {SONG_FILTERS.filter(
-                  (filter) =>
-                    filter === 'todas' ||
-                    songStatusCounts[filter] > 0 ||
-                    (filter !== 'sin_estado' && songStatusFilter === filter)
+                  (filter) => filter !== 'sin_estado' || songStatusCounts[filter] > 0
                 ).map((filter) => (
                     <button
                       key={`song-status-filter-${filter}`}
@@ -3941,6 +3941,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             </Panel>
 
             {showSongEditor ? (
+              <ModalPortal>
               <div className="modal-backdrop" onClick={handleCancelEditSong}>
                 <div className="modal" onClick={(event) => event.stopPropagation()}>
                   <div className="modal-header">
@@ -4183,6 +4184,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   </form>
                 </div>
               </div>
+              </ModalPortal>
             ) : null}
           </section>
         )}
