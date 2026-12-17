@@ -1,3 +1,5 @@
+import type { SongStatus } from '../utils/songStatus'
+
 export type Column = {
   key: string
   label?: string
@@ -76,6 +78,14 @@ export type Song = {
   chord_chart_pdf_url?: string | null
   youtube_url?: string | null
   lyrics_markdown?: string | null
+  status?: SongStatus | null
+  version_artist?: string | null
+  category?: string | null
+  genre?: string | null
+  service_section?: string | null
+  original_year?: string | null
+  version_year?: string | null
+  notes?: string | null
 }
 export type Repertoire = { id: number; event_id: number }
 export type RepertoireSong = {

@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Optional
+from typing import Literal, Optional, get_args
 from urllib import error, request
 
 from fastapi import APIRouter, HTTPException
@@ -28,6 +28,15 @@ class SongModel(Base):
     chord_chart_pdf_url = Column(String, nullable=True)
     youtube_url = Column(String, nullable=True)
     lyrics_markdown = Column(Text, nullable=True)
+    # Etiqueta de estado en el repertorio (ver SONG_STATUSES).
+    status = Column(String, nullable=True, index=True)
+    version_artist = Column(String, nullable=True)
+    category = Column(String, nullable=True)
+    genre = Column(String, nullable=True)
+    service_section = Column(String, nullable=True)
+    original_year = Column(String, nullable=True)
+    version_year = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
 
 
 class RepertoireModel(Base):
@@ -56,6 +65,21 @@ def init_db():
         db.commit()
 
 
+# Etiquetas de estado de una canción en el repertorio: ciclo de vida (activa ... en_pausa),
+# temporada (navidad, resurreccion) y el repertorio "Follow Me". Cada canción tiene una sola.
+SongStatus = Literal[
+    "activa",
+    "en_implementacion",
+    "legado",
+    "archivada",
+    "en_pausa",
+    "navidad",
+    "resurreccion",
+    "follow_me",
+]
+SONG_STATUSES: tuple[str, ...] = get_args(SongStatus)
+
+
 class SongCreate(BaseModel):
     name: str
     author: Optional[str] = None
@@ -64,17 +88,41 @@ class SongCreate(BaseModel):
     chord_chart_pdf_url: Optional[str] = None
     youtube_url: Optional[str] = None
     lyrics_markdown: Optional[str] = None
+    status: Optional[SongStatus] = None
+    version_artist: Optional[str] = None
+    category: Optional[str] = None
+    genre: Optional[str] = None
+    service_section: Optional[str] = None
+    original_year: Optional[str] = None
+    version_year: Optional[str] = None
+    notes: Optional[str] = None
+
+
+# Columnas añadidas después de la creación original de la tabla `songs`.
+# create_all no altera tablas existentes, así que se agregan aquí si faltan.
+SONG_EXTRA_COLUMNS = {
+    "youtube_url": "VARCHAR",
+    "lyrics_markdown": "TEXT",
+    "status": "VARCHAR",
+    "version_artist": "VARCHAR",
+    "category": "VARCHAR",
+    "genre": "VARCHAR",
+    "service_section": "VARCHAR",
+    "original_year": "VARCHAR",
+    "version_year": "VARCHAR",
+    "notes": "TEXT",
+}
 
 
 def ensure_song_columns() -> None:
     inspector = inspect(engine)
     existing_columns = {column["name"] for column in inspector.get_columns("songs")}
 
-    statements: list[str] = []
-    if "youtube_url" not in existing_columns:
-        statements.append("ALTER TABLE songs ADD COLUMN youtube_url VARCHAR")
-    if "lyrics_markdown" not in existing_columns:
-        statements.append("ALTER TABLE songs ADD COLUMN lyrics_markdown TEXT")
+    statements = [
+        f"ALTER TABLE songs ADD COLUMN {name} {sql_type}"
+        for name, sql_type in SONG_EXTRA_COLUMNS.items()
+        if name not in existing_columns
+    ]
 
     if not statements:
         return
@@ -250,9 +298,12 @@ def health():
 
 
 @router.get("/songs")
-def list_songs():
+def list_songs(status: Optional[SongStatus] = None):
     with SessionLocal() as db:
-        return db.query(SongModel).all()
+        query = db.query(SongModel)
+        if status is not None:
+            query = query.filter(SongModel.status == status)
+        return query.all()
 
 
 @router.post("/songs", response_model=Song)

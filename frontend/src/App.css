@@ -3015,6 +3015,63 @@ nav button:hover {
   white-space: nowrap;
 }
 
+/* Etiquetas de estado del repertorio (biblioteca de canciones). */
+.music-status-badge,
+.music-status-chip {
+  --status-color: #64748b;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--status-color) 45%, transparent);
+  background: color-mix(in srgb, var(--status-color) 14%, transparent);
+  color: color-mix(in srgb, var(--status-color) 80%, var(--text));
+  font-weight: 700;
+}
+
+.music-status-badge {
+  align-self: flex-start;
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  padding: 0.18rem 0.55rem;
+}
+
+.music-status-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.25rem 0 0.9rem;
+}
+
+.music-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.music-status-chip.is-selected {
+  background: var(--status-color);
+  border-color: var(--status-color);
+  color: #fff;
+}
+
+.music-status-chip__count {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.music-status-chip--todas { --status-color: #475569; }
+.music-status-chip--sin_etiqueta { --status-color: #94a3b8; }
+.music-status-badge--activa, .music-status-chip--activa { --status-color: #16a34a; }
+.music-status-badge--en_implementacion, .music-status-chip--en_implementacion { --status-color: #2563eb; }
+.music-status-badge--legado, .music-status-chip--legado { --status-color: #b45309; }
+.music-status-badge--archivada, .music-status-chip--archivada { --status-color: #6b7280; }
+.music-status-badge--en_pausa, .music-status-chip--en_pausa { --status-color: #dc2626; }
+.music-status-badge--navidad, .music-status-chip--navidad { --status-color: #0f766e; }
+.music-status-badge--resurreccion, .music-status-chip--resurreccion { --status-color: #7c3aed; }
+.music-status-badge--follow_me, .music-status-chip--follow_me { --status-color: #db2777; }
+
 .music-provider-badge--youtube {
   background: rgba(239, 68, 68, 0.12);
   color: #b91c1c;

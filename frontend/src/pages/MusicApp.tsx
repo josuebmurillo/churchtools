@@ -12,6 +12,7 @@ import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import type { Event, EventSchedule, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import { buildCalendarDays } from '../utils/calendar'
+import { SONG_STATUSES, SONG_STATUS_LABELS, isSongStatus, type SongStatus } from '../utils/songStatus'
 
 type MusicAppProps = {
   onLogout: () => void
@@ -81,6 +82,29 @@ type PlaybackTuning = {
 }
 
 const EMPTY_WAVEFORM_BARS = Array.from({ length: WAVEFORM_BINS }, () => 0.1)
+
+// El PUT de canciones reemplaza todos los campos: el formulario debe llevarlos todos
+// (aunque no se editen) para no borrar datos del repertorio al guardar.
+const EMPTY_SONG_FORM = {
+  id: '',
+  name: '',
+  author: '',
+  bpm: '',
+  key: '',
+  pdf: '',
+  youtube: '',
+  lyrics: '',
+  status: '' as SongStatus | '',
+  versionArtist: '',
+  category: '',
+  genre: '',
+  serviceSection: '',
+  originalYear: '',
+  versionYear: '',
+  notes: '',
+}
+
+type SongStatusFilter = SongStatus | 'todas' | 'sin_etiqueta'
 
 const MusicApp = ({ onLogout }: MusicAppProps) => {
   // Estados y setters para mixer y stems
@@ -172,16 +196,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const repertoires = useApiData<Repertoire[]>(buildUrl('music', '/repertoires'), [])
   const repertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [])
 
-  const [songForm, setSongForm] = useState({
-    id: '',
-    name: '',
-    author: '',
-    bpm: '',
-    key: '',
-    pdf: '',
-    youtube: '',
-    lyrics: '',
-  })
+  const [songForm, setSongForm] = useState(EMPTY_SONG_FORM)
   const [uploadingPdf, setUploadingPdf] = useState(false)
   const [savingSong, setSavingSong] = useState(false)
   const [setlistForm, setSetlistForm] = useState({
@@ -190,6 +205,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     bpm_override: '',
   })
   const [songSearch, setSongSearch] = useState('')
+  const [songStatusFilter, setSongStatusFilter] = useState<SongStatusFilter>('todas')
   const [showSongEditor, setShowSongEditor] = useState(false)
   const [fullScreenPdfUrl, setFullScreenPdfUrl] = useState<string | null>(null)
   const [mediaThumbnailsBySongId, setMediaThumbnailsBySongId] = useState<Record<number, string>>({})
@@ -2287,14 +2303,44 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return () => window.removeEventListener('keydown', handleKeydown)
   }, [activeSection, hasPreviousSong, hasNextSong, moveFocusedSong, showPracticeNavigation])
 
+  const songStatusCounts = useMemo(() => {
+    const counts: Record<SongStatusFilter, number> = {
+      todas: songs.data.length,
+      sin_etiqueta: 0,
+      ...(Object.fromEntries(SONG_STATUSES.map((status) => [status, 0])) as Record<SongStatus, number>),
+    }
+    songs.data.forEach((song) => {
+      counts[isSongStatus(song.status) ? song.status : 'sin_etiqueta'] += 1
+    })
+    return counts
+  }, [songs.data])
+
   const filteredSongs = useMemo(() => {
     const query = songSearch.trim().toLowerCase()
-    if (!query) return songs.data
-    return songs.data.filter((song) => {
-      const text = `${song.name} ${song.author ?? ''} ${song.key ?? ''}`.toLowerCase()
-      return text.includes(query)
-    })
-  }, [songs.data, songSearch])
+    return songs.data
+      .filter((song) => {
+        if (songStatusFilter === 'todas') return true
+        if (songStatusFilter === 'sin_etiqueta') return !isSongStatus(song.status)
+        return song.status === songStatusFilter
+      })
+      .filter((song) => {
+        if (!query) return true
+        const text = [
+          song.name,
+          song.author,
+          song.version_artist,
+          song.key,
+          song.category,
+          song.service_section,
+          song.status ? SONG_STATUS_LABELS[song.status] : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return text.includes(query)
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
+  }, [songs.data, songSearch, songStatusFilter])
 
   const uploadMultitrackArchive = async (songId: number, file: File) => {
     setUploadingMultitrackZip(true)
@@ -2391,6 +2437,14 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         chord_chart_pdf_url: songForm.pdf.trim() || null,
         youtube_url: normalizedMediaUrl,
         lyrics_markdown: songForm.lyrics.trim() || null,
+        status: songForm.status || null,
+        version_artist: songForm.versionArtist.trim() || null,
+        category: songForm.category.trim() || null,
+        genre: songForm.genre.trim() || null,
+        service_section: songForm.serviceSection.trim() || null,
+        original_year: songForm.originalYear.trim() || null,
+        version_year: songForm.versionYear.trim() || null,
+        notes: songForm.notes.trim() || null,
       }
       let savedSong: Song
       if (songForm.id) {
@@ -2425,7 +2479,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         )
         setSongForm((previous) => ({ ...previous, id: String(savedSong.id) }))
       } else {
-        setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+        setSongForm(EMPTY_SONG_FORM)
         setMultitrackZipFile(null)
         setShowSongEditor(false)
         setActionStatus(songForm.id ? 'Canción actualizada' : 'Canción guardada')
@@ -2452,6 +2506,14 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       pdf: normalizeApiMediaUrl(song.chord_chart_pdf_url),
       youtube: song.youtube_url ?? '',
       lyrics: song.lyrics_markdown ?? '',
+      status: isSongStatus(song.status) ? song.status : '',
+      versionArtist: song.version_artist ?? '',
+      category: song.category ?? '',
+      genre: song.genre ?? '',
+      serviceSection: song.service_section ?? '',
+      originalYear: song.original_year ?? '',
+      versionYear: song.version_year ?? '',
+      notes: song.notes ?? '',
     })
     setUploadingSongId(song.id)
     setUploadStartedAtMs(null)
@@ -2461,7 +2523,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }
 
   const handleCancelEditSong = () => {
-    setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+    setSongForm(EMPTY_SONG_FORM)
     setMultitrackZipFile(null)
     setUploadingSongId(null)
     setUploadStartedAtMs(null)
@@ -2471,7 +2533,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }
 
   const handleOpenCreateSong = () => {
-    setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+    setSongForm({ ...EMPTY_SONG_FORM, status: 'activa' })
     setMultitrackZipFile(null)
     setUploadingSongId(null)
     setUploadStartedAtMs(null)
@@ -3713,9 +3775,34 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   className="input"
                   value={songSearch}
                   onChange={(event) => setSongSearch(event.target.value)}
-                  placeholder="Título, autor o tonalidad"
+                  placeholder="Título, intérprete, tonalidad, categoría o etiqueta"
                 />
               </label>
+              <div className="music-status-filter" role="group" aria-label="Filtrar por etiqueta">
+                {(['todas', ...SONG_STATUSES, 'sin_etiqueta'] as SongStatusFilter[])
+                  .filter(
+                    (filter) =>
+                      filter === 'todas' ||
+                      songStatusCounts[filter] > 0 ||
+                      (filter !== 'sin_etiqueta' && songStatusFilter === filter)
+                  )
+                  .map((filter) => (
+                    <button
+                      key={`song-status-filter-${filter}`}
+                      type="button"
+                      className={`music-status-chip music-status-chip--${filter} ${songStatusFilter === filter ? 'is-selected' : ''}`}
+                      aria-pressed={songStatusFilter === filter}
+                      onClick={() => setSongStatusFilter(filter)}
+                    >
+                      {filter === 'todas'
+                        ? 'Todas'
+                        : filter === 'sin_etiqueta'
+                          ? 'Sin etiqueta'
+                          : SONG_STATUS_LABELS[filter]}
+                      <span className="music-status-chip__count">{songStatusCounts[filter]}</span>
+                    </button>
+                  ))}
+              </div>
               {songs.loading ? (
                 <div className="table-row loading">Cargando canciones...</div>
               ) : filteredSongs.length === 0 ? (
@@ -3764,8 +3851,22 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                                       : 'Sin enlace'}
                             </span>
                           </div>
-                          <p>{song.author ?? 'Autor no definido'}</p>
+                          {isSongStatus(song.status) ? (
+                            <span className={`music-status-badge music-status-badge--${song.status}`}>
+                              {SONG_STATUS_LABELS[song.status]}
+                            </span>
+                          ) : null}
+                          <p>
+                            {song.version_artist && song.version_artist !== song.author
+                              ? `${song.version_artist} · orig. ${song.author ?? '—'}`
+                              : (song.author ?? song.version_artist ?? 'Autor no definido')}
+                          </p>
                           <small>Tonalidad: {song.key ?? '—'} · BPM: {song.bpm ?? '—'}</small>
+                          {song.category || song.service_section ? (
+                            <small>
+                              {[song.category, song.service_section].filter(Boolean).join(' · ')}
+                            </small>
+                          ) : null}
                           <small>
                             Multipista: {stems.length > 0 ? `${stems.length} stem(s)` : 'No'}
                           </small>
@@ -3830,11 +3931,66 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       />
                     </label>
                     <label className="field">
-                      Autor
+                      Etiqueta
+                      <select
+                        className="input"
+                        value={songForm.status}
+                        onChange={(event) =>
+                          setSongForm({
+                            ...songForm,
+                            status: isSongStatus(event.target.value) ? event.target.value : '',
+                          })
+                        }
+                      >
+                        <option value="">Sin etiqueta</option>
+                        {SONG_STATUSES.map((status) => (
+                          <option key={`song-status-option-${status}`} value={status}>
+                            {SONG_STATUS_LABELS[status]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      Autor / intérprete original
                       <input
                         className="input"
                         value={songForm.author}
                         onChange={(event) => setSongForm({ ...songForm, author: event.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      Intérprete de la versión
+                      <input
+                        className="input"
+                        value={songForm.versionArtist}
+                        onChange={(event) => setSongForm({ ...songForm, versionArtist: event.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      Categoría / temática
+                      <input
+                        className="input"
+                        value={songForm.category}
+                        onChange={(event) => setSongForm({ ...songForm, category: event.target.value })}
+                        placeholder="Exaltación, Ministración, Celebración..."
+                      />
+                    </label>
+                    <label className="field">
+                      Utilizar en
+                      <input
+                        className="input"
+                        value={songForm.serviceSection}
+                        onChange={(event) => setSongForm({ ...songForm, serviceSection: event.target.value })}
+                        placeholder="Alabanza, Transición, Adoración..."
+                      />
+                    </label>
+                    <label className="field">
+                      Notas para directores
+                      <textarea
+                        className="input"
+                        rows={3}
+                        value={songForm.notes}
+                        onChange={(event) => setSongForm({ ...songForm, notes: event.target.value })}
                       />
                     </label>
                     <label className="field">
