@@ -2409,7 +2409,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         return next
       })
       setActionStatus(
-        `Multipistas cargadas: ${payload.total_stems ?? 0} stem(s)`
+        `Multipista cargada: ${payload.total_stems ?? 0} ${(payload.total_stems ?? 0) === 1 ? 'pista' : 'pistas'}`
       )
     } finally {
       setUploadingMultitrackZip(false)
@@ -3148,7 +3148,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               <h5>Multipista</h5>
               <small>
                 {practiceSong
-                  ? `Song ID ${practiceSong.songId} · ${currentSongStems.length} stem(s)`
+                  ? currentSongStems.length === 0
+                    ? 'Sin pistas'
+                    : `${currentSongStems.length} ${currentSongStems.length === 1 ? 'pista' : 'pistas'}`
                   : 'Selecciona una canción'}
               </small>
             </div>
