@@ -1,7 +1,4 @@
-import json
-import os
 from typing import Literal, Optional, get_args
-from urllib import error, request
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -11,8 +8,6 @@ from sqlalchemy.orm import declarative_base
 from app.core.db import SessionLocal, engine
 
 router = APIRouter()
-
-EVENTS_SERVICE_URL = os.getenv("EVENTS_SERVICE_URL", "http://events:8000")
 
 
 Base = declarative_base()
@@ -272,27 +267,20 @@ def delete_repertoires_for_event(db, event_id: int):
 
 
 def reconcile_repertoires_with_events(db):
-    try:
-        with request.urlopen(f"{EVENTS_SERVICE_URL}/events", timeout=10) as response:
-            events = json.loads(response.read().decode())
-        with request.urlopen(f"{EVENTS_SERVICE_URL}/event-schedules", timeout=10) as response:
-            schedules = json.loads(response.read().decode())
-    except (error.URLError, error.HTTPError, json.JSONDecodeError):
-        return
+    """Elimina los setlists de eventos que ya no existen o que no tienen cronograma de alabanza.
 
-    existing_event_ids = {event["id"] for event in events if "id" in event}
-    visible_event_ids = {
-        schedule["event_id"]
-        for schedule in schedules
-        if schedule.get("event_id") in existing_event_ids
-        and isinstance(schedule.get("tipo"), str)
-        and (
-            schedule["tipo"].strip().lower() == "worship"
-            or "alabanza" in schedule["tipo"].lower()
-            or "adoracion" in schedule["tipo"].lower()
-            or "adoración" in schedule["tipo"].lower()
-        )
-    }
+    Consulta directa al módulo de eventos (antes era HTTP a otro microservicio, que en el
+    monolito fallaba en silencio y nunca limpiaba nada). Import diferido para evitar un ciclo.
+    """
+    from app.modules.events import router as events
+
+    with SessionLocal() as events_db:
+        existing_event_ids = {event_id for (event_id,) in events_db.query(events.EventModel.id).all()}
+        visible_event_ids = {
+            schedule.event_id
+            for schedule in events_db.query(events.EventScheduleModel).all()
+            if schedule.event_id in existing_event_ids and events.is_worship_timeline_type(schedule.tipo)
+        }
 
     repertoire_event_ids = [event_id for (event_id,) in db.query(RepertoireModel.event_id).distinct().all()]
     for event_id in repertoire_event_ids:

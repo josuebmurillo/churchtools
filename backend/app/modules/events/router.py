@@ -1,7 +1,4 @@
-import json
-import os
 from typing import Optional
-from urllib import error, request
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
@@ -11,8 +8,6 @@ from sqlalchemy.orm import declarative_base
 from app.core.db import SessionLocal, engine
 
 router = APIRouter()
-
-MUSIC_SERVICE_URL = os.getenv("MUSIC_SERVICE_URL", "http://music:8000")
 
 
 Base = declarative_base()
@@ -155,29 +150,20 @@ def event_has_worship_schedule(db, event_id: int) -> bool:
 
 
 def sync_repertoire_for_event(db, event_id: int) -> None:
-    has_worship_schedule = event_has_worship_schedule(db, event_id)
-    if has_worship_schedule:
-        payload = json.dumps({"event_id": event_id}).encode()
-        req = request.Request(
-            f"{MUSIC_SERVICE_URL}/repertoires",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-    else:
-        req = request.Request(
-            f"{MUSIC_SERVICE_URL}/repertoires/by-event/{event_id}",
-            method="DELETE",
-        )
+    """Crea el setlist del evento si tiene un cronograma de alabanza; si no, lo elimina.
 
-    try:
-        with request.urlopen(req, timeout=10):
-            return
-    except error.HTTPError as exc:
-        detail = exc.read().decode() if exc.fp else exc.reason
-        raise HTTPException(status_code=502, detail=f"Music sync failed: {detail}") from exc
-    except error.URLError as exc:
-        raise HTTPException(status_code=502, detail="Music service unavailable") from exc
+    Llamada directa al módulo de música (antes era HTTP a otro microservicio).
+    Import diferido para evitar un ciclo: music también consulta events.
+    """
+    from app.modules.music import router as music
+
+    has_worship_schedule = event_has_worship_schedule(db, event_id)
+    with SessionLocal() as music_db:
+        if has_worship_schedule:
+            music.ensure_repertoire_for_event(music_db, event_id)
+        else:
+            music.delete_repertoires_for_event(music_db, event_id)
+        music_db.commit()
 
 
 @router.get("/health")

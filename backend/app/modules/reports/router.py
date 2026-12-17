@@ -1,6 +1,3 @@
-import os
-
-import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import Column, Integer, String, inspect, text
@@ -9,8 +6,6 @@ from sqlalchemy.orm import declarative_base
 from app.core.db import SessionLocal, engine
 
 router = APIRouter()
-
-EVENTS_SERVICE_URL = os.getenv("EVENTS_SERVICE_URL", "http://events:8000")
 
 Base = declarative_base()
 
@@ -58,16 +53,14 @@ def ensure_column_exists(table_name: str, column_name: str, column_sql: str) -> 
 
 
 def get_event_for_attendance(event_id: int) -> dict:
-    try:
-        response = httpx.get(f"{EVENTS_SERVICE_URL}/events/{event_id}", timeout=10)
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=503, detail="Events service unavailable") from exc
+    """Lee el evento directo del módulo de eventos (antes era HTTP a otro microservicio)."""
+    from app.modules.events import router as events
 
-    if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="Event not found")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="Could not validate event")
-    return response.json()
+    with SessionLocal() as db:
+        event = db.get(events.EventModel, event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="Event not found")
+        return {"id": event.id, "is_worship": bool(event.is_worship), "date": event.date}
 
 
 def resolve_attendance_fecha_and_event(fecha: str, event_id: int | None) -> tuple[str, int | None]:
