@@ -4,6 +4,7 @@ import type { Consejeria, Person } from '../types'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
 import ConsejeriaDetailModal from './ConsejeriaDetailModal'
+import { estadoLabel, formatConsejeriaDate } from '../utils/consejeria'
 
 type ConsejeriaForm = {
   id: string
@@ -53,12 +54,12 @@ const ConsejeriaPanel = ({
   const filteredRows = useMemo(() => {
     const rows = consejerias.map((item) => ({
       id: item.id,
-      fecha: item.fecha,
+      fecha: formatConsejeriaDate(item.fecha),
       solicitante:
         peopleById.get(item.solicitante_person_id)?.name ?? `#${item.solicitante_person_id}`,
       consejero: peopleById.get(item.consejero_person_id)?.name ?? `#${item.consejero_person_id}`,
       motivo: item.motivo,
-      estado: item.estado ?? '—',
+      estado: estadoLabel(item.estado),
       observaciones: item.observaciones ?? '—',
       actions: '',
       _original: item,

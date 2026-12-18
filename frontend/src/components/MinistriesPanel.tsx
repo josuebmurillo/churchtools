@@ -26,6 +26,7 @@ type MinistriesPanelProps = {
   handleCreateMinistry: (event: React.FormEvent<HTMLFormElement>) => void
   handleCreateTeam: (event: React.FormEvent<HTMLFormElement>, ministryId?: number) => void
   handleCreateMinistryRole: (event: React.FormEvent<HTMLFormElement>, ministryId?: number) => void
+  onMembersChanged: () => void
 }
 
 const MinistriesPanel = ({
@@ -50,6 +51,7 @@ const MinistriesPanel = ({
   handleCreateMinistry,
   handleCreateTeam,
   handleCreateMinistryRole,
+  onMembersChanged,
 }: MinistriesPanelProps) => {
   const [selectedMinistry, setSelectedMinistry] = useState<Ministry | null>(null)
   const [isCreateMinistryOpen, setIsCreateMinistryOpen] = useState(false)
@@ -137,6 +139,7 @@ const MinistriesPanel = ({
         peopleById={peopleById}
         membersByTeam={membersByTeam}
         onClose={() => setSelectedMinistry(null)}
+        onMembersChanged={onMembersChanged}
         // onEdit={handleStartEditMinistry}
         onDelete={handleDeleteMinistry}
         onCreateTeam={handleCreateTeam}

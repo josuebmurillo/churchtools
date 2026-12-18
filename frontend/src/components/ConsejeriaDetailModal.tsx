@@ -1,5 +1,6 @@
 import type { Consejeria } from '../types'
 import FloatingPanel from './FloatingPanel'
+import { estadoLabel, formatConsejeriaDate } from '../utils/consejeria'
 
 type ConsejeriaDetailModalProps = {
   isOpen: boolean
@@ -80,7 +81,7 @@ const ConsejeriaDetailModal = ({
               textTransform: 'capitalize',
             }}
           >
-            {consejeria.estado || 'Sin estado'}
+            {estadoLabel(consejeria.estado)}
           </div>
         </div>
 
@@ -88,7 +89,7 @@ const ConsejeriaDetailModal = ({
           <h4>Información General</h4>
           <div className="detail-row">
             <span className="label">Fecha</span>
-            <span className="value">{consejeria.fecha}</span>
+            <span className="value">{formatConsejeriaDate(consejeria.fecha)}</span>
           </div>
           <div className="detail-row">
             <span className="label">Motivo</span>
