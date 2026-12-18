@@ -88,6 +88,10 @@ Para correr lo mismo en local: `./scripts/test.sh` (backend y builds) y `docker 
 
 Ver [respaldos](respaldos.md): `scripts/backup_db.sh` (con rotación) y `scripts/restore_db.sh`.
 
+## Migraciones
+
+El esquema se versiona con Alembic y se migra solo al arrancar. Para cambiar un modelo, ver [migraciones](migraciones.md).
+
 ## Datos
 
 Los scripts corren contra la API (no tocan la base directamente) y leen la contraseña de `CHURCH_PASSWORD`.
