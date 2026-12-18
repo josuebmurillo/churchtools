@@ -59,6 +59,19 @@ def test_ministries_no_duplicate_role_or_member(client):
     assert dup_member.status_code == 400
     assert dup_member.json()["detail"] == "Esa persona ya está en el equipo."
 
+    # No se puede sumar a alguien que no está registrado.
+    ghost = client.post(
+        "/api/ministries/team-members", json={"person_id": 999_999, "team_id": team["id"]}, headers=admin
+    )
+    assert ghost.status_code == 404
+    assert ghost.json()["detail"] == "Esa persona no existe."
+
+    # Quitar a alguien del equipo deja libre su lugar para volver a sumarlo.
+    members = client.get("/api/ministries/team-members", headers=admin).json()
+    member_id = next(m["id"] for m in members if m["person_id"] == person and m["team_id"] == team["id"])
+    assert client.delete(f"/api/ministries/team-members/{member_id}", headers=admin).status_code == 200
+    assert client.post("/api/ministries/team-members", json=member_payload, headers=admin).status_code == 200
+
 
 def test_music_no_duplicate_song_or_setlist_item(client):
     admin = _admin(client)

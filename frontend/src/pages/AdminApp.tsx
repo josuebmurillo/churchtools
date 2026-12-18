@@ -1236,6 +1236,10 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             handleCreateMinistry={handleCreateMinistry}
             handleCreateTeam={handleCreateTeam}
             handleCreateMinistryRole={handleCreateMinistryRole}
+            onMembersChanged={() => {
+              teamMembers.refresh()
+              people.refresh()
+            }}
           />
         )}
 

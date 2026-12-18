@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Ministry, Team, TeamRole, TeamMember, Person } from '../types'
 import FloatingPanel from './FloatingPanel'
+import TeamMembersEditor from './TeamMembersEditor'
 
 type MinistryDetailModalProps = {
   isOpen: boolean
@@ -15,6 +16,7 @@ type MinistryDetailModalProps = {
   peopleById: Map<number, Person>
   membersByTeam: Map<number, TeamMember[]>
   onClose: () => void
+  onMembersChanged: () => void
   // onEdit: (ministry: Ministry) => void
   onDelete: (ministry: Ministry) => void
   onCreateTeam: (event: FormEvent<HTMLFormElement>, ministryId: number) => void
@@ -32,10 +34,12 @@ const MinistryDetailModal = ({
   ministry,
   teams,
   teamRoles,
+  people,
   rolesById,
   peopleById,
   membersByTeam,
   onClose,
+  onMembersChanged,
   // onEdit,
   onDelete,
   onCreateTeam,
@@ -226,23 +230,19 @@ const MinistryDetailModal = ({
                         {members.length} miembros
                       </span>
                     </div>
-                    {members.length > 0 && (
-                      <div
-                        style={{
-                          fontSize: '12px',
-                          color: '#6b7280',
-                          marginTop: '8px',
-                          paddingTop: '8px',
-                          borderTop: '1px solid #f3f4f6',
-                        }}
-                      >
-                        {members.map((member) => (
-                          <div key={member.id}>
-                            • {peopleById.get(member.person_id)?.name || 'Persona no encontrada'}
-                            {member.role_id && ` (${rolesById.get(member.role_id)?.name || 'Rol desconocido'})`}
-                          </div>
-                        ))}
-                      </div>
+                    <TeamMembersEditor
+                      team={team}
+                      members={members}
+                      roles={ministryRoles}
+                      people={people}
+                      peopleById={peopleById}
+                      rolesById={rolesById}
+                      onChanged={onMembersChanged}
+                    />
+                    {ministryRoles.length === 0 && (
+                      <p className="team-members__hint">
+                        Este ministerio aún no tiene roles. Créalos en la pestaña <strong>Roles</strong> para asignarlos.
+                      </p>
                     )}
                   </div>
                 )

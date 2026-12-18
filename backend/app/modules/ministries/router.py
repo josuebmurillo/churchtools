@@ -423,8 +423,18 @@ def list_team_members():
         return db.query(TeamMemberModel).all()
 
 
+def _require_person(person_id: int) -> None:
+    """La persona tiene que existir antes de sumarla a un equipo."""
+    from app.modules.people import router as people
+
+    with SessionLocal() as db:
+        if not db.get(people.PersonModel, person_id):
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
+
+
 @router.post("/team-members", response_model=TeamMember)
 def create_team_member(payload: TeamMemberCreate):
+    _require_person(payload.person_id)
     with SessionLocal() as db:
         team = db.get(TeamModel, payload.team_id)
         if not team:
@@ -458,6 +468,7 @@ def get_team_member(member_id: int):
 
 @router.put("/team-members/{member_id}", response_model=TeamMember)
 def update_team_member(member_id: int, payload: TeamMemberCreate):
+    _require_person(payload.person_id)
     with SessionLocal() as db:
         member = db.get(TeamMemberModel, member_id)
         if not member:
