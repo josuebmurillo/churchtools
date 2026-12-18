@@ -208,9 +208,21 @@ def test_guardar_banda_valida_y_marca_cambios(client):
         )
         assert blocked.status_code == 409 and "no disponible" in blocked.json()["detail"]
 
+        # Si lo acordaron por fuera de la app, sí se puede: queda marcado como acordado.
+        agreed = {"assignments": [{"person_id": eli["id"], "instrument": "Bajo", "agreed": True}]}
+        saved_agreed = _ok(client.put(url, json=agreed, headers=admin))
+        assert saved_agreed["assignments"][0] | {"name": ""} == {
+            "person_id": eli["id"],
+            "name": "",
+            "instrument": "Bajo",
+            "unavailable": True,
+            "agreed": True,
+        }
+
         band = {"assignments": [{"person_id": dani["id"], "instrument": "Batería"}]}
         saved = _ok(client.put(url, json=band, headers=admin))
         assert saved["saved"] and saved["assignments"][0]["person_id"] == dani["id"]
+        assert saved["assignments"][0]["agreed"] is False
 
         # Dani lo ve en su rol; si después marca el día como no disponible, el rol lo avisa.
         mine = _ok(client.get(f"/api/music/band-schedule/me?month={month}", headers=musico))

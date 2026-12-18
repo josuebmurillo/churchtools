@@ -16,7 +16,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
-from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, false
 
 from app.core.db import SessionLocal
 from app.modules.events.router import EventModel
@@ -64,6 +64,8 @@ class BandAssignmentModel(Base):
     event_id = Column(Integer, nullable=False, index=True)
     person_id = Column(Integer, nullable=False)
     instrument = Column(String, nullable=False)
+    # Toca aunque marcó el día como no disponible: quien arma el rol lo acordó con la persona.
+    agreed = Column(Boolean, nullable=False, default=False, server_default=false())
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +127,9 @@ class SuggestPayload(BaseModel):
 class AssignmentPayload(BaseModel):
     person_id: int
     instrument: str
+    # Quien arma el rol confirma que lo habló con la persona: va a tocar aunque marcó el día
+    # como no disponible.
+    agreed: bool = False
 
     @field_validator("instrument")
     @classmethod
@@ -378,8 +383,9 @@ def schedule_for_month(db, month: str) -> dict:
                 "person_id": item.person_id,
                 "name": names.get(item.person_id, ""),
                 "instrument": item.instrument,
-                # Marcó el día como no disponible después de que se armó el rol.
+                # Marcó el día como no disponible (después de armarse el rol, o antes si se acordó).
                 "unavailable": day in off.get(item.person_id, set()),
+                "agreed": bool(item.agreed),
             }
             for item in by_event.get(event.id, [])
         ]
@@ -485,6 +491,7 @@ def suggest_schedule(db, month: str, replace_saved: bool) -> dict:
                         "name": names.get(chosen.person_id, ""),
                         "instrument": instrument,
                         "unavailable": False,
+                        "agreed": False,
                     }
                 )
         result.append(event_entry(event, assignments, saved=False))
@@ -525,11 +532,19 @@ def save_band(event_id: int, payload: BandPayload):
             unavailable = (
                 db.query(MusicianUnavailabilityModel).filter_by(person_id=item.person_id, date=day).first()
             )
-            if unavailable:
-                raise HTTPException(status_code=409, detail=f"{name} marcó el {day} como no disponible.")
+            if unavailable and not item.agreed:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"{name} marcó el {day} como no disponible. "
+                        "Si lo hablaron y sí va a tocar, confírmalo como acordado."
+                    ),
+                )
         db.query(BandAssignmentModel).filter_by(event_id=event_id).delete()
         db.add_all(
-            BandAssignmentModel(event_id=event_id, person_id=item.person_id, instrument=item.instrument)
+            BandAssignmentModel(
+                event_id=event_id, person_id=item.person_id, instrument=item.instrument, agreed=item.agreed
+            )
             for item in payload.assignments
         )
         db.commit()

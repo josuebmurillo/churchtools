@@ -4,7 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Panel from './Panel'
 import { buildUrl, fetchJson } from '../services/api'
 import { toLocalDateKey, timeOf } from '../utils/calendar'
-import { WEEKDAYS, monthKeyOf, monthLabel, monthWeeks, shiftMonth, type BandEvent, type BandSchedule } from '../utils/bands'
+import {
+  WEEKDAYS,
+  monthKeyOf,
+  monthLabel,
+  monthWeeks,
+  shiftMonth,
+  slotsOf,
+  type BandEvent,
+  type BandSchedule,
+} from '../utils/bands'
 
 type MyAvailability = {
   person_id: number | null
@@ -31,6 +40,7 @@ const MusicAvailability = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [savingDay, setSavingDay] = useState<string | null>(null)
+  const [showPast, setShowPast] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -202,39 +212,71 @@ const MusicAvailability = () => {
         </div>
       </Panel>
 
-      <Panel title="Mi rol del mes" subtitle="Los cultos en los que te toca tocar." className="module-panel--full">
+      <Panel
+        title="Rol del mes"
+        subtitle="Quién toca qué en cada culto. Lo arma quien coordina el equipo de alabanza."
+        className="module-panel--full"
+      >
         {loading ? (
           <div className="table-row loading">Cargando…</div>
-        ) : myBands.length === 0 ? (
-          <div className="summary-empty">
-            {schedule?.events.some((event) => event.saved)
-              ? 'Este mes no te toca tocar.'
-              : 'El rol de este mes todavía no está listo.'}
-          </div>
+        ) : !schedule || schedule.events.length === 0 ? (
+          <div className="summary-empty">No hay cultos este mes.</div>
+        ) : !schedule.events.some((event) => event.saved) ? (
+          <div className="summary-empty">El rol de este mes todavía no está listo.</div>
         ) : (
-          <ul className="my-bands">
-            {myBands.map((band) => {
-              const key = band.date.slice(0, 10)
-              const clash = offDays.has(key)
-              return (
-                <li key={band.event_id} className={`my-bands__item ${clash ? 'is-clash' : ''}`}>
-                  <div>
-                    <strong>{dayLabel(key)}</strong>
-                    <span>
-                      {band.name}
-                      {timeOf(band.date) ? ` · ${timeOf(band.date)}` : ''}
-                    </span>
-                  </div>
-                  <span className="module-chip">{band.my_instrument}</span>
-                  {clash && (
-                    <span className="my-bands__warn">
-                      Marcaste este día como no disponible: avisa a quien arma el rol.
-                    </span>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <>
+            <p className="band-mine-summary">
+              {myBands.length === 0
+                ? 'Este mes no te toca tocar.'
+                : `Te toca tocar ${myBands.length} ${myBands.length === 1 ? 'vez' : 'veces'} este mes.`}
+            </p>
+            <ul className="band-grid band-grid--readonly">
+              {schedule.events
+                .filter((event) => event.saved && (showPast || event.date.slice(0, 10) >= todayKey))
+                .map((event) => {
+                  const key = event.date.slice(0, 10)
+                  const me = event.assignments.find((item) => item.person_id === mine?.person_id)
+                  const clash = me && offDays.has(key) && !me.agreed
+                  return (
+                    <li key={event.event_id} className={`band-card ${me ? 'is-mine' : ''} ${clash ? 'is-clash' : ''}`}>
+                      <div className="band-card__head">
+                        <div>
+                          <strong>
+                            {dayLabel(key)}
+                            {timeOf(event.date) ? ` · ${timeOf(event.date)}` : ''}
+                          </strong>
+                          <span>{event.name}</span>
+                        </div>
+                        {me && <span className="band-status band-status--saved">Tocas: {me.instrument}</span>}
+                      </div>
+                      <ul className="band-slots band-slots--readonly">
+                        {slotsOf(schedule.positions, event.assignments).map(({ instrument, index, assignment }) => (
+                          <li
+                            key={`${instrument}-${index}`}
+                            className={`${assignment ? '' : 'is-empty'} ${assignment && assignment.person_id === mine?.person_id ? 'is-me' : ''}`}
+                          >
+                            <span className="band-slots__instrument">{instrument}</span>
+                            <span>{assignment ? assignment.name : 'Sin asignar'}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {me?.agreed && (
+                        <small className="band-slots__agreed">Acordaste tocar este día aunque lo marcaste como no disponible.</small>
+                      )}
+                      {clash && (
+                        <small className="my-bands__warn">Marcaste este día como no disponible: avisa a quien arma el rol.</small>
+                      )}
+                    </li>
+                  )
+                })}
+            </ul>
+            {schedule.events.some((event) => event.saved && event.date.slice(0, 10) < todayKey) && (
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={showPast} onChange={(event) => setShowPast(event.target.checked)} />
+                Ver también los cultos que ya pasaron
+              </label>
+            )}
+          </>
         )}
       </Panel>
     </section>

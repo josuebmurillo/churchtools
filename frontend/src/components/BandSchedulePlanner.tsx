@@ -7,6 +7,7 @@ import { buildUrl, fetchJson, postJson } from '../services/api'
 import type { Person } from '../types'
 import { timeOf, toLocalDateKey } from '../utils/calendar'
 import {
+  availabilityForDay,
   eligibleMusicians,
   loadOf,
   monthKeyOf,
@@ -18,6 +19,7 @@ import {
   type BandPosition,
   type BandSchedule,
   type Musician,
+  unavailableMusiciansFor,
   type UnavailableDay,
 } from '../utils/bands'
 
@@ -143,10 +145,24 @@ const BandSchedulePlanner = () => {
     const sameInstrument = event.assignments.filter((item) => item.instrument === instrument)
     const others = event.assignments.filter((item) => item.instrument !== instrument)
     const previous = sameInstrument[index]
+    if (previous && previous.person_id === personId) return
     let next = sameInstrument.filter((item) => item !== previous)
     if (personId !== null) {
       const musician = musicians.find((item) => item.person_id === personId)
-      const chosen = { person_id: personId, name: musician?.name ?? '', instrument, unavailable: false }
+      const name = musician?.name ?? ''
+      const day = event.date.slice(0, 10)
+      const isOff = unavailable.some((item) => item.person_id === personId && item.date === day)
+      // Ponerlo aunque marcó el día como no disponible: se asume que lo hablaron por fuera de la app.
+      if (
+        isOff &&
+        !window.confirm(
+          `${name} marcó el ${dayLabel(event.date)} como no disponible.\n\n` +
+            '¿Lo hablaron y va a tocar? Quedará en el rol como "acordado".'
+        )
+      ) {
+        return
+      }
+      const chosen = { person_id: personId, name, instrument, unavailable: isOff, agreed: isOff }
       next = [...next.slice(0, index), chosen, ...next.slice(index)]
     }
     updateEvent(event.event_id, [...others, ...next])
@@ -163,7 +179,11 @@ const BandSchedulePlanner = () => {
       if (!event) continue
       try {
         const result = await sendJson<BandEvent>(`/band-schedule/${eventId}`, 'PUT', {
-          assignments: event.assignments.map(({ person_id, instrument }) => ({ person_id, instrument })),
+          assignments: event.assignments.map(({ person_id, instrument, agreed }) => ({
+            person_id,
+            instrument,
+            agreed: Boolean(agreed),
+          })),
         })
         saved.push(result)
       } catch (err) {
@@ -355,7 +375,7 @@ type BandCardProps = {
 
 const BandCard = ({ event, positions, musicians, unavailable, isDirty, busy, onSlot, onSave }: BandCardProps) => {
   const day = event.date.slice(0, 10)
-  const offThatDay = unavailable.filter((item) => item.date === day)
+  const team = availabilityForDay(musicians, day, unavailable)
   const taken = new Set(event.assignments.map((item) => item.person_id))
   const past = day < toLocalDateKey(new Date())
   const status = isDirty ? 'Sin guardar' : event.saved ? 'Guardado' : past ? 'Ya pasó' : 'Sin rol'
@@ -371,31 +391,66 @@ const BandCard = ({ event, positions, musicians, unavailable, isDirty, busy, onS
       <ul className="band-slots">
         {slotsOf(positions, event.assignments).map(({ instrument, index, assignment }) => {
           const options = eligibleMusicians(musicians, instrument, day, unavailable, taken)
+          const offOptions = unavailableMusiciansFor(musicians, instrument, day, unavailable, taken)
+          const clash = assignment?.unavailable && !assignment.agreed
           return (
             <li key={`${instrument}-${index}`} className={assignment ? '' : 'is-empty'}>
               <span className="band-slots__instrument">{instrument}</span>
               <select
-                className={`input ${assignment?.unavailable ? 'is-warning' : ''}`}
+                className={`input ${clash ? 'is-warning' : ''}`}
                 value={assignment?.person_id ?? ''}
                 aria-label={`${instrument} ${index + 1}, ${dayLabel(event.date)}`}
                 onChange={(change) => onSlot(instrument, index, change.target.value ? Number(change.target.value) : null)}
               >
                 <option value="">— Sin asignar —</option>
                 {assignment && <option value={assignment.person_id}>{assignment.name}</option>}
-                {options.map((musician) => (
-                  <option key={musician.person_id} value={musician.person_id}>
-                    {musician.name}
-                  </option>
-                ))}
+                {options.length > 0 && (
+                  <optgroup label="Disponibles">
+                    {options.map((musician) => (
+                      <option key={musician.person_id} value={musician.person_id}>
+                        {musician.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {offOptions.length > 0 && (
+                  <optgroup label="No disponibles (solo si lo acordaron)">
+                    {offOptions.map((musician) => (
+                      <option key={musician.person_id} value={musician.person_id}>
+                        {musician.name} · no disponible
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
-              {assignment?.unavailable && <small className="band-slots__warn">Marcó este día como no disponible</small>}
+              {assignment?.agreed && <small className="band-slots__agreed">Acordado: toca aunque marcó el día como no disponible</small>}
+              {clash && <small className="band-slots__warn">Marcó este día como no disponible después de armar el rol</small>}
             </li>
           )
         })}
       </ul>
-      {offThatDay.length > 0 && (
-        <p className="band-card__off">No disponibles: {offThatDay.map((item) => item.name).join(', ')}</p>
-      )}
+      <details className="band-card__team">
+        <summary>
+          <span className="band-card__count is-ok">{team.available.length} disponibles</span>
+          {team.unavailable.length > 0 && (
+            <span className="band-card__count is-off">{team.unavailable.length} no disponibles</span>
+          )}
+        </summary>
+        <ul>
+          {team.available.map((musician) => (
+            <li key={musician.person_id} className={taken.has(musician.person_id) ? 'is-playing' : ''}>
+              <span>{musician.name}</span>
+              <small>{musician.instruments.join(', ')}</small>
+            </li>
+          ))}
+          {team.unavailable.map((musician) => (
+            <li key={musician.person_id} className={`is-off ${taken.has(musician.person_id) ? 'is-playing' : ''}`}>
+              <span>{musician.name}</span>
+              <small>No disponible</small>
+            </li>
+          ))}
+        </ul>
+      </details>
       {isDirty && (
         <button type="button" className="action-button" disabled={busy} onClick={onSave}>
           Guardar este culto

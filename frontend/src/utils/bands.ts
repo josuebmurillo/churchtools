@@ -4,8 +4,10 @@ export type BandAssignment = {
   person_id: number
   name: string
   instrument: string
-  /** Marcó el día como no disponible después de que se armó el rol. */
+  /** Marcó el día como no disponible (después de armarse el rol, o antes si se acordó). */
   unavailable?: boolean
+  /** Toca aunque marcó el día como no disponible: quien arma el rol lo habló con la persona. */
+  agreed?: boolean
 }
 
 export type BandEvent = {
@@ -93,6 +95,39 @@ export const eligibleMusicians = (
         !takenPersonIds.has(musician.person_id)
     )
     .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+}
+
+/**
+ * Quienes tocan el instrumento pero marcaron el día como no disponible (y no tienen otro puesto):
+ * se pueden poner igual si quien arma el rol lo acordó con la persona.
+ */
+export const unavailableMusiciansFor = (
+  musicians: Musician[],
+  instrument: string,
+  day: string,
+  unavailable: UnavailableDay[],
+  takenPersonIds: Set<number>
+): Musician[] => {
+  const off = new Set(unavailable.filter((item) => item.date === day).map((item) => item.person_id))
+  return musicians
+    .filter(
+      (musician) =>
+        musician.active &&
+        musician.instruments.includes(instrument) &&
+        off.has(musician.person_id) &&
+        !takenPersonIds.has(musician.person_id)
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+}
+
+/** Disponibilidad del equipo para un culto: quiénes pueden ese día y quiénes no. */
+export const availabilityForDay = (musicians: Musician[], day: string, unavailable: UnavailableDay[]) => {
+  const off = new Set(unavailable.filter((item) => item.date === day).map((item) => item.person_id))
+  const active = musicians.filter((musician) => musician.active).sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  return {
+    available: active.filter((musician) => !off.has(musician.person_id)),
+    unavailable: active.filter((musician) => off.has(musician.person_id)),
+  }
 }
 
 /** Puestos del culto en orden, con quién va en cada uno (o null si está vacío). */

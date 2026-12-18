@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { eligibleMusicians, loadOf, monthLabel, monthWeeks, shiftMonth, slotsOf, type Musician } from './bands'
+import {
+  availabilityForDay,
+  eligibleMusicians,
+  loadOf,
+  monthLabel,
+  monthWeeks,
+  shiftMonth,
+  slotsOf,
+  unavailableMusiciansFor,
+  type Musician,
+} from './bands'
 
 const musician = (person_id: number, name: string, instruments: string[], active = true): Musician => ({
   id: person_id,
@@ -61,5 +71,26 @@ describe('rol de bandas', () => {
       { event_id: 2, name: 'Culto', date: '', saved: true, missing: [], assignments: [{ person_id: 2, name: 'Beto', instrument: 'Coros' }] },
     ]
     expect(loadOf(events).get(2)).toBe(2)
+  })
+})
+
+describe('disponibilidad por culto', () => {
+  const team = [
+    musician(1, 'Ana', ['Bajo']),
+    musician(2, 'Beto', ['Bajo', 'Coros']),
+    musician(3, 'Caro', ['Coros'], false),
+  ]
+  const off = [{ person_id: 2, name: 'Beto', date: '2026-12-20' }]
+
+  it('separa disponibles y no disponibles, sin los inactivos', () => {
+    const day = availabilityForDay(team, '2026-12-20', off)
+    expect(day.available.map((m) => m.name)).toEqual(['Ana'])
+    expect(day.unavailable.map((m) => m.name)).toEqual(['Beto'])
+  })
+
+  it('ofrece a los no disponibles aparte, para cuando se acordó', () => {
+    expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-20', off, new Set()).map((m) => m.name)).toEqual(['Beto'])
+    expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-20', off, new Set([2]))).toEqual([])
+    expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-27', off, new Set())).toEqual([])
   })
 })
