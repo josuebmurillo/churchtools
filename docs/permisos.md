@@ -50,12 +50,13 @@ Quien tiene `admin` ve la administración completa y también "Mi agenda". Quien
 
 ## Módulos que exigen sesión (sin permiso concreto para leer)
 
-| Módulo | Leer | Subir / borrar |
+| Módulo | Leer | Crear / editar / borrar |
 |---|---|---|
-| people, groups, comms | sesión | sesión |
+| people, groups | sesión | `admin:personas` |
+| comms | sesión | `admin:comunicados` |
 | pdfs, multitracks | sesión | `music:canciones` |
 
-Piden un token válido (401 si falta o es inválido). `/health` sigue público.
+Piden un token válido (401 si falta o es inválido). `/health` sigue público. La escritura se define en `WRITE_PERMISSIONS`; así un voluntario con sesión puede leer, pero no cambiar ni borrar fichas. Los permisos `admin:personas` y `admin:comunicados` no abren una sección del menú: se dan en Usuarios, dentro de Administración. La cuenta `admin` y la primera cuenta de una instalación nueva los reciben solas.
 
 ## Archivos con URL firmada (PDF y audio)
 

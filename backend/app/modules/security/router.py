@@ -34,6 +34,8 @@ MODULE_PERMISSION_DEFINITIONS = {
     "admin:metricas": "Acceso al modulo de metricas",
     "admin:mapa": "Acceso al modulo de mapa",
     "admin:proveedores": "Acceso al modulo de proveedores",
+    "admin:personas": "Crear, editar y borrar personas y grupos",
+    "admin:comunicados": "Publicar anuncios y notificaciones",
     "music:general": "Acceso al modulo general de musica",
     "music:ensayo": "Acceso al modulo de ensayo",
     "music:setlist": "Acceso al modulo de setlist",

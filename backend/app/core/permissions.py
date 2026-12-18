@@ -55,8 +55,13 @@ def read_alternatives(module: str, relative_path: str, method: str) -> frozenset
 # ver app/core/signed_urls.py.
 SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms", "pdfs", "multitracks"})
 
-# Subir o borrar PDF y multipistas: solo quien edita canciones.
+# Escribir (POST, PUT, PATCH, DELETE) en estos módulos pide un permiso; leer solo pide sesión.
+# PDF y multipistas: quien edita canciones. Personas y grupos: admin:personas. Comunicados:
+# admin:comunicados. Así un voluntario con sesión no puede cambiar ni borrar fichas.
 WRITE_PERMISSIONS: dict[str, str] = {
+    "people": "admin:personas",
+    "groups": "admin:personas",
+    "comms": "admin:comunicados",
     "pdfs": "music:canciones",
     "multitracks": "music:canciones",
 }

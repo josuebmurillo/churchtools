@@ -33,7 +33,11 @@ export const VIEW_OPTIONS: Array<{ variant: AppVariant; label: string }> = [
   { variant: 'volunteers', label: 'Voluntarios' },
 ]
 
-export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; permissionName: string; label: string }>> = {
+// section: false = permiso que no abre una sección del menú (solo habilita acciones, p. ej. editar personas).
+export const MODULE_PERMISSION_OPTIONS: Record<
+  AppVariant,
+  Array<{ key: string; permissionName: string; label: string; section?: boolean }>
+> = {
   admin: [
     { key: 'resumen', permissionName: 'admin:resumen', label: 'Resumen' },
     { key: 'usuarios', permissionName: 'admin:usuarios', label: 'Usuarios' },
@@ -44,6 +48,8 @@ export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; 
     { key: 'metricas', permissionName: 'admin:metricas', label: 'Métricas' },
     { key: 'mapa', permissionName: 'admin:mapa', label: 'Mapa' },
     { key: 'proveedores', permissionName: 'admin:proveedores', label: 'Proveedores' },
+    { key: 'personas', permissionName: 'admin:personas', label: 'Editar personas y grupos', section: false },
+    { key: 'comunicados', permissionName: 'admin:comunicados', label: 'Publicar comunicados', section: false },
   ],
   music: [
     { key: 'general', permissionName: 'music:general', label: 'General' },
@@ -207,6 +213,6 @@ export const getAllowedVariants = (roles: AuthRole[]): AppVariant[] => {
 export const getAllowedSections = (variant: AppVariant, permissions: AuthPermission[]): string[] => {
   const granted = new Set(permissions.map((permission) => permission.name.trim().toLowerCase()))
   return MODULE_PERMISSION_OPTIONS[variant]
-    .filter((option) => granted.has(option.permissionName))
+    .filter((option) => option.section !== false && granted.has(option.permissionName))
     .map((option) => option.key)
 }
