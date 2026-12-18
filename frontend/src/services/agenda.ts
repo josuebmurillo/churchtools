@@ -26,6 +26,9 @@ export const AUDIENCE_LABELS: Record<EventAudience, string> = {
 
 export type AgendaSchedule = { inicio?: string | null; fin?: string | null; tipo?: string | null; observacion?: string | null }
 
+/** Turno de servicio de la persona en el evento (rol, horario y estado). */
+export type AgendaShift = { role: string; inicio?: string | null; fin?: string | null; estado?: string | null }
+
 export type AgendaEvent = {
   id: number
   name: string
@@ -35,6 +38,7 @@ export type AgendaEvent = {
   reasons: string[]
   is_worship: boolean
   schedules: AgendaSchedule[]
+  shifts?: AgendaShift[]
   rsvp: RsvpStatus | null
   rsvp_note: string | null
 }

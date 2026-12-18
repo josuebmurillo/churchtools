@@ -77,6 +77,33 @@ class ShiftAssignment(ShiftAssignmentCreate):
 SHIFT_ASSIGNMENT_STATES = {"pendiente", "confirmado", "cancelado"}
 
 
+def shifts_overlap(first: ShiftModel, second: ShiftModel) -> bool:
+    """Dos turnos se cruzan si comparten algún momento. Sin horario completo no se puede saber."""
+    if not (first.inicio and first.fin and second.inicio and second.fin):
+        return False
+    return first.inicio < second.fin and second.inicio < first.fin
+
+
+def ensure_no_overlap(db, shift: ShiftModel, person_id: int, ignore_assignment_id: int | None = None) -> None:
+    """Una persona no puede servir en dos turnos a la misma hora (los cancelados no cuentan)."""
+    others = (
+        db.query(ShiftAssignmentModel, ShiftModel)
+        .join(ShiftModel, ShiftModel.id == ShiftAssignmentModel.shift_id)
+        .filter(ShiftAssignmentModel.person_id == person_id, ShiftModel.id != shift.id)
+        .all()
+    )
+    for assignment, other in others:
+        if assignment.id == ignore_assignment_id or assignment.estado == "cancelado":
+            continue
+        if shifts_overlap(shift, other):
+            role = db.get(VolunteerRoleModel, other.role_id)
+            role_name = role.name if role else "otro rol"
+            raise HTTPException(
+                status_code=409,
+                detail=f"Esa persona ya tiene un turno a esa hora ({role_name}).",
+            )
+
+
 @router.get("/health")
 def health():
     return {"status": "ok", "service": "volunteers"}
@@ -188,6 +215,8 @@ def delete_shift(shift_id: int):
         shift = db.get(ShiftModel, shift_id)
         if not shift:
             raise HTTPException(status_code=404, detail="Ese turno no existe.")
+        # Sus asignaciones se van con él: no quedan personas asignadas a un turno que no existe.
+        db.query(ShiftAssignmentModel).filter_by(shift_id=shift_id).delete()
         db.delete(shift)
         db.commit()
         return {"deleted": True, "id": shift_id}
@@ -214,6 +243,8 @@ def create_assignment(payload: ShiftAssignmentCreate):
             raise HTTPException(status_code=400, detail="Esa asignación ya existe.")
         if payload.estado and payload.estado not in SHIFT_ASSIGNMENT_STATES:
             raise HTTPException(status_code=400, detail="Estado de asignación no válido.")
+        if payload.estado != "cancelado":
+            ensure_no_overlap(db, shift, payload.person_id)
         assignment = ShiftAssignmentModel(**payload.dict())
         db.add(assignment)
         db.commit()
@@ -248,6 +279,8 @@ def update_assignment(assignment_id: int, payload: ShiftAssignmentCreate):
             raise HTTPException(status_code=400, detail="Esa asignación ya existe.")
         if payload.estado and payload.estado not in SHIFT_ASSIGNMENT_STATES:
             raise HTTPException(status_code=400, detail="Estado de asignación no válido.")
+        if payload.estado != "cancelado":
+            ensure_no_overlap(db, shift, payload.person_id, ignore_assignment_id=assignment_id)
         for key, value in payload.dict().items():
             setattr(assignment, key, value)
         db.commit()

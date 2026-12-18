@@ -33,6 +33,9 @@ const AgendaCard = ({
   const dayKey = dateKeyOf(event.date)
   const relative = relativeDayLabel(dayKey, todayKey)
   const time = timeOf(event.date)
+  const shifts = event.shifts ?? []
+  // Los turnos se muestran aparte; "Te invitaron por" solo lista grupos e invitaciones.
+  const invitedBy = event.reasons.filter((reason) => !reason.startsWith('Turno:'))
   // "vie, 18 dic" → "vie" y "dic" para el bloque de fecha.
   const [weekday = '', , month = ''] = formatShortDate(dayKey).replace(',', '').split(' ')
 
@@ -66,9 +69,24 @@ const AgendaCard = ({
           {' · '}
           <span className="agenda-audience">{event.audience_label}</span>
         </p>
-        <p className="agenda-card__why">
-          Te invitaron por: {event.reasons.join(' y ')}
-        </p>
+        {invitedBy.length > 0 && <p className="agenda-card__why">Te invitaron por: {invitedBy.join(' y ')}</p>}
+        {shifts.length > 0 && (
+          <ul className="agenda-shifts" aria-label="Tus turnos">
+            {shifts.map((shift, index) => (
+              <li key={index} className={`agenda-shift ${shift.estado === 'pendiente' ? 'is-pending' : ''}`}>
+                <span className="agenda-shift__label">Tu turno</span>
+                <strong>{shift.role}</strong>
+                {(shift.inicio || shift.fin) && (
+                  <span className="agenda-time">
+                    {timeOf(shift.inicio) || '--:--'}
+                    {shift.fin ? `–${timeOf(shift.fin)}` : ''}
+                  </span>
+                )}
+                {shift.estado === 'pendiente' && <span className="demo-meta">por confirmar</span>}
+              </li>
+            ))}
+          </ul>
+        )}
         {event.schedules.length > 0 && (
           <details className="agenda-card__schedule">
             <summary>Cronograma ({event.schedules.length})</summary>

@@ -48,6 +48,7 @@ export const MODULE_PERMISSION_OPTIONS: Record<
     { key: 'metricas', permissionName: 'admin:metricas', label: 'Métricas' },
     { key: 'mapa', permissionName: 'admin:mapa', label: 'Mapa' },
     { key: 'proveedores', permissionName: 'admin:proveedores', label: 'Proveedores' },
+    { key: 'voluntarios', permissionName: 'admin:voluntarios', label: 'Turnos de voluntarios' },
     { key: 'personas', permissionName: 'admin:personas', label: 'Editar personas y grupos', section: false },
     { key: 'comunicados', permissionName: 'admin:comunicados', label: 'Publicar comunicados', section: false },
   ],

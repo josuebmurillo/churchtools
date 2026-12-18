@@ -563,6 +563,7 @@ def person_scope_reasons(db, person_id: int, events: list[EventModel]) -> dict[i
         g.event_id
         for g in db.query(EventGuestModel).filter_by(person_id=person_id).all()
     }
+    shifts = person_shifts(db, person_id)
 
     result: dict[int, list[str]] = {}
     for event in events:
@@ -576,9 +577,39 @@ def person_scope_reasons(db, person_id: int, events: list[EventModel]) -> dict[i
             reasons.append(labelled("Ministerio", ministry_names.get(event.ministry_id, "")))
         if event.id in guest_events:
             reasons.append(GUEST_REASON)
+        for shift in shifts.get(event.id, []):
+            label = f"Turno: {shift['role']}"
+            if label not in reasons:
+                reasons.append(label)
         if reasons:
             result[event.id] = reasons
     return result
+
+
+def person_shifts(db, person_id: int) -> dict[int, list[dict]]:
+    """Turnos de servicio de la persona por evento (rol, horario y estado), sin los cancelados."""
+    from app.modules.volunteers import router as volunteers
+
+    Assignment, Shift, Role = (
+        volunteers.ShiftAssignmentModel,
+        volunteers.ShiftModel,
+        volunteers.VolunteerRoleModel,
+    )
+    rows = (
+        db.query(Assignment, Shift, Role)
+        .join(Shift, Shift.id == Assignment.shift_id)
+        .join(Role, Role.id == Shift.role_id)
+        .filter(Assignment.person_id == person_id)
+        .all()
+    )
+    found: dict[int, list[dict]] = {}
+    for assignment, shift, role in sorted(rows, key=lambda row: (row[1].inicio or "", row[1].id)):
+        if assignment.estado == "cancelado":
+            continue
+        found.setdefault(shift.event_id, []).append(
+            {"role": role.name, "inicio": shift.inicio, "fin": shift.fin, "estado": assignment.estado}
+        )
+    return found
 
 
 def person_for_user(user: UserModel) -> Optional[int]:
@@ -640,6 +671,7 @@ def my_agenda(current_user: UserModel = Depends(get_current_user)):
             for r in db.query(EventRsvpModel).filter_by(person_id=person_id).all()
         }
         schedules = schedules_by_event(db, [e.id for e in invited])
+        shifts = person_shifts(db, person_id)
         labels = {e.id: audience_label(db, e) for e in invited}
 
         def item(event: EventModel) -> dict:
@@ -653,6 +685,7 @@ def my_agenda(current_user: UserModel = Depends(get_current_user)):
                 "reasons": reasons[event.id],
                 "is_worship": bool(event.is_worship),
                 "schedules": schedules.get(event.id, []),
+                "shifts": shifts.get(event.id, []),
                 "rsvp": rsvp.status if rsvp else None,
                 "rsvp_note": rsvp.note if rsvp else None,
             }

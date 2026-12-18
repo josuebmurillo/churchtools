@@ -28,6 +28,15 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | music | `/repertoires` | `music:setlist` |
 | music | `/repertoire-songs` | `music:setlist` |
 
+### Turnos de voluntarios
+
+La sección **Turnos** de Administración se ve con `admin:voluntarios` y usa las rutas de `volunteers` de arriba (roles, turnos y asignaciones), así que también hacen falta `volunteers:eventos`, `volunteers:turnos` y `volunteers:asignaciones`.
+
+- Una persona no puede tener dos turnos que se crucen en horario (409). Los cancelados no cuentan, y que un turno termine justo cuando empieza el otro no es un cruce.
+- Borrar un turno borra sus asignaciones.
+- Cada voluntario ve sus turnos (rol, horario y si falta confirmar) en "Mi agenda", y el evento aparece en su agenda aunque no sea de su grupo.
+- Pruebas: `backend/tests/test_volunteer_shifts.py` y `frontend/src/utils/shifts.test.ts`.
+
 ### Lectura con otro permiso
 
 Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en `events` `/events` y `/event-schedules` se permite también con `music:general`, `music:ensayo` o `music:setlist` (`READ_ALTERNATIVE_PERMISSIONS`). Crear o cambiar eventos sigue pidiendo `volunteers:eventos`.
