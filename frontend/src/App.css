@@ -6654,3 +6654,80 @@ textarea {
 .band-slots--grouped .band-slots__warn {
   grid-column: 1 / -1;
 }
+
+/* Crear rol: piezas tipo lego (cada lugar se quita con su ✕; se suman desde la paleta) */
+.band-group__count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text);
+  text-transform: none;
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 4px;
+}
+
+.band-slot__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-slot__remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.band-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.band-pieces > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.band-piece {
+  padding: 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.band-piece:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.band-piece:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.band-card__empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
