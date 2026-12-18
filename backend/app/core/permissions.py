@@ -25,6 +25,14 @@ PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
         "/songs": "music:canciones",
         "/repertoires": "music:setlist",
         "/repertoire-songs": "music:setlist",
+        # Cada músico marca sus días; el rol lo arma quien tiene music:rol. El orden importa:
+        # "/availability/me" va antes que "/availability".
+        "/availability/me": "music:disponibilidad",
+        "/availability": "music:rol",
+        "/band-schedule/me": "music:disponibilidad",
+        "/band-schedule": "music:rol",
+        "/musicians": "music:rol",
+        "/band-positions": "music:rol",
     },
 }
 
@@ -36,6 +44,12 @@ READ_ALTERNATIVE_PERMISSIONS: dict[str, dict[str, frozenset[str]]] = {
     "events": {
         "/events": MUSIC_READ_PERMISSIONS,
         "/event-schedules": MUSIC_READ_PERMISSIONS,
+    },
+    # Todo músico ve el rol del mes y quién toca qué; armarlo y editarlo pide music:rol.
+    "music": {
+        "/band-schedule": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
+        "/musicians": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
+        "/band-positions": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
     },
 }
 

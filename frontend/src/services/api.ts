@@ -60,6 +60,8 @@ export const MODULE_PERMISSION_OPTIONS: Record<
     { key: 'ensayo', permissionName: 'music:ensayo', label: 'Ensayo' },
     { key: 'setlist', permissionName: 'music:setlist', label: 'Setlist' },
     { key: 'canciones', permissionName: 'music:canciones', label: 'Canciones' },
+    { key: 'disponibilidad', permissionName: 'music:disponibilidad', label: 'Disponibilidad' },
+    { key: 'rol', permissionName: 'music:rol', label: 'Crear rol' },
   ],
   // Voluntarios solo tiene "Mi agenda", que no pide un permiso aparte.
   volunteers: [],
@@ -104,10 +106,14 @@ export const getAppBaseUrl = (variant: AppVariant): string => {
 export const getRoleVariant = (roleName: string): AppVariant | null => {
   const normalized = normalizeRoleName(roleName)
   if (normalized === 'admin' || normalized === 'administracion') return 'admin'
-  if (normalized === 'music' || normalized === 'musica' || normalized === 'musicos') return 'music'
+  if (['music', 'musica', 'musicos', 'music_admin', 'musicos_admin', 'musica_admin'].includes(normalized)) return 'music'
   if (normalized === 'volunteers' || normalized === 'voluntarios' || normalized === 'voluntario') return 'volunteers'
   return null
 }
+
+/** Músico con permisos de administración: además de lo de un músico, crea el rol mensual. */
+export const isMusicAdminRole = (roleName: string): boolean =>
+  getRoleVariant(roleName) === 'music' && normalizeRoleName(roleName).endsWith('_admin')
 
 export const buildUrl = (service: string, path: string) => `${API_BASE_URL}/${service}${path}`
 

@@ -27,6 +27,23 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | music | `/songs` | `music:canciones` |
 | music | `/repertoires` | `music:setlist` |
 | music | `/repertoire-songs` | `music:setlist` |
+| music | `/availability/me`, `/band-schedule/me` | `music:disponibilidad` |
+| music | `/availability`, `/band-schedule`, `/musicians`, `/band-positions` | `music:rol` (leer el rol, los integrantes y los puestos basta con cualquier permiso de música) |
+
+### Roles de música: músico y músico admin
+
+La app de músicos tiene dos roles. Cada uno trae sus permisos la primera vez que arranca el backend (se asignan solo si el rol no tiene ninguno; después se cambian en Administración → Usuarios):
+
+| Rol | Permisos | Qué puede hacer |
+|---|---|---|
+| `music` (Músicos) | `music:general`, `music:ensayo`, `music:setlist`, `music:disponibilidad` | Ensayar, ver setlists, marcar sus días no disponibles y ver el rol del mes |
+| `music_admin` (Músicos admin) | lo anterior + `music:canciones`, `music:rol` | Además, editar canciones, definir integrantes e instrumentos y **crear el rol** mensual |
+
+- **Disponibilidad:** cada músico marca en el calendario los días que no puede tocar. La cuenta tiene que estar vinculada a su ficha de persona.
+- **Crear rol:** "Sugerir rol" reparte los puestos de cada culto del mes (Voz principal, 2 Coros, Teclado, Guitarra eléctrica, Guitarra acústica, Bajo y Batería) entre los integrantes que tocan ese instrumento y están disponibles, de forma pareja. Los cultos que ya pasaron y los ya guardados se conservan (salvo que se marque "Rehacer también los cultos ya guardados"). Cada puesto se puede cambiar antes de guardar.
+- Al guardar, el backend rechaza (409) a quien no está en el equipo, no toca ese instrumento, marcó el día como no disponible o ya tiene otro puesto en ese culto.
+- Si alguien marca un día como no disponible después de que se guardó el rol, el rol lo señala tanto al músico como a quien lo arma.
+- Pruebas: `backend/tests/test_music_bands.py` y `frontend/src/utils/bands.test.ts`.
 
 ### Turnos de voluntarios
 

@@ -21,6 +21,8 @@ MODULE_ROLE_DEFINITIONS = {
     "admin": "Acceso al modulo de administracion",
     "music": "Acceso al modulo de musicos",
     "volunteers": "Acceso al modulo de voluntarios",
+    # Músico con permisos de administración: además de lo de un músico, arma el rol mensual.
+    "music_admin": "Musicos con permisos de administracion (crea el rol mensual)",
 }
 
 MODULE_PERMISSION_DEFINITIONS = {
@@ -40,9 +42,25 @@ MODULE_PERMISSION_DEFINITIONS = {
     "music:ensayo": "Acceso al modulo de ensayo",
     "music:setlist": "Acceso al modulo de setlist",
     "music:canciones": "Acceso al modulo de canciones",
+    "music:disponibilidad": "Marcar los dias no disponibles",
+    "music:rol": "Crear el rol mensual de musicos",
     "volunteers:eventos": "Acceso al modulo de eventos de voluntarios",
     "volunteers:turnos": "Acceso al modulo de turnos",
     "volunteers:asignaciones": "Acceso al modulo de asignaciones",
+}
+
+# Permisos que trae cada rol al crearse. Se asignan una sola vez, si el rol no tiene ninguno;
+# después se cambian en Usuarios sin que el arranque los pise.
+ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
+    "music": ("music:general", "music:ensayo", "music:setlist", "music:disponibilidad"),
+    "music_admin": (
+        "music:general",
+        "music:ensayo",
+        "music:setlist",
+        "music:canciones",
+        "music:disponibilidad",
+        "music:rol",
+    ),
 }
 
 SECRET_KEY = os.getenv("SECURITY_SECRET_KEY", "change-me")
@@ -142,6 +160,15 @@ def init_db():
                 db.commit()
                 db.refresh(permission)
             permission_map[permission_name] = permission
+
+        for role_name, defaults in ROLE_DEFAULT_PERMISSIONS.items():
+            role = role_map[role_name]
+            if not db.query(RolePermissionModel).filter_by(role_id=role.id).first():
+                db.add_all(
+                    RolePermissionModel(role_id=role.id, permission_id=permission_map[name].id)
+                    for name in defaults
+                )
+                db.commit()
 
         bootstrap_admin = (
             db.query(UserModel)

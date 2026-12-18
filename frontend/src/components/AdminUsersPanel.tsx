@@ -27,6 +27,7 @@ import {
   getAppBaseUrl,
   buildForVariant,
   getRoleVariant,
+  isMusicAdminRole,
   MODULE_PERMISSION_OPTIONS,
   VIEW_OPTIONS,
   type AppVariant,
@@ -98,6 +99,7 @@ const variantLabelMap: Record<AppVariant, string> = {
 const roleLabel = (roleName: string) => {
   const variant = getRoleVariant(roleName)
   if (variant === 'admin') return 'Administración'
+  if (isMusicAdminRole(roleName)) return 'Músicos (admin)'
   if (variant === 'music') return 'Músicos'
   if (variant === 'volunteers') return 'Voluntarios'
   return roleName
@@ -352,15 +354,24 @@ const DeleteConfirm = ({ user, loading, error, onConfirm, onCancel }: DeleteConf
 )
 
 type RolePermissionsPanelProps = {
-  roles: Role[]
+  musicRole: Role | null
   permissions: Permission[]
 }
 
-const RolePermissionsPanel = ({ roles, permissions }: RolePermissionsPanelProps) => {
-  const musicRole = useMemo(
-    () => roles.find((role) => getRoleVariant(role.name) === 'music') ?? null,
-    [roles]
+/** Un bloque por cada rol de música: músico y músico con permisos de administración. */
+const MusicRolesPermissions = ({ roles, permissions }: { roles: Role[]; permissions: Permission[] }) => {
+  const musicRoles = roles.filter((role) => getRoleVariant(role.name) === 'music')
+  if (musicRoles.length === 0) return <RolePermissionsPanel musicRole={null} permissions={permissions} />
+  return (
+    <>
+      {musicRoles.map((role) => (
+        <RolePermissionsPanel key={role.id} musicRole={role} permissions={permissions} />
+      ))}
+    </>
   )
+}
+
+const RolePermissionsPanel = ({ musicRole, permissions }: RolePermissionsPanelProps) => {
   const { data: musicRolePermissions = [], isLoading, error } = useRolePermissions(musicRole?.id ?? null)
   const addRolePermission = useAddRolePermission()
   const removeRolePermission = useRemoveRolePermission()
@@ -384,8 +395,12 @@ const RolePermissionsPanel = ({ roles, permissions }: RolePermissionsPanelProps)
 
   return (
     <Panel
-      title="Módulos de música"
-      subtitle="Estos permisos se aplican al rol Músicos y controlan la app independiente de música."
+      title={musicRole && isMusicAdminRole(musicRole.name) ? 'Módulos de música · Músicos (admin)' : 'Módulos de música · Músicos'}
+      subtitle={
+        musicRole && isMusicAdminRole(musicRole.name)
+          ? 'Permisos del rol de músico con permisos de administración: quien lo tiene crea el rol mensual.'
+          : 'Permisos del rol Músicos: lo que ve cada músico en la app de música.'
+      }
       className="module-panel--full"
     >
       {!musicRole ? (
@@ -894,7 +909,7 @@ const AdminUsersPanel: React.FC = () => {
 
       <InvitationsPanel roles={roles} permissions={permissions} />
 
-      <RolePermissionsPanel roles={roles} permissions={permissions} />
+      <MusicRolesPermissions roles={roles} permissions={permissions} />
 
       {showCreate && (
         <UserModal

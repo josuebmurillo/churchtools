@@ -51,6 +51,7 @@ const appTitles = (variants: AppVariant[]) =>
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administración',
   music: 'Música',
+  music_admin: 'Música (admin)',
   volunteers: 'Voluntarios',
 }
 

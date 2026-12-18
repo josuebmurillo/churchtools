@@ -50,6 +50,20 @@ def test_no_unexpected_business_routes():
         ("GET", "/api/security/invitations"),
         ("POST", "/api/security/invitations"),
         ("DELETE", "/api/security/invitations/{invitation_id}"),
+        # Disponibilidad de músicos y rol mensual de bandas.
+        ("GET", "/api/music/band-positions"),
+        ("GET", "/api/music/musicians"),
+        ("POST", "/api/music/musicians"),
+        ("PUT", "/api/music/musicians/{musician_id}"),
+        ("DELETE", "/api/music/musicians/{musician_id}"),
+        ("GET", "/api/music/availability/me"),
+        ("PUT", "/api/music/availability/me"),
+        ("GET", "/api/music/availability"),
+        ("PUT", "/api/music/availability"),
+        ("GET", "/api/music/band-schedule"),
+        ("GET", "/api/music/band-schedule/me"),
+        ("POST", "/api/music/band-schedule/suggest"),
+        ("PUT", "/api/music/band-schedule/{event_id}"),
     }
     extra = sorted(
         route

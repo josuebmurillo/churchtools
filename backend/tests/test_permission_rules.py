@@ -24,6 +24,12 @@ CASES = [
     ("music", "/songs", "/api/music/songs", "music:canciones"),
     ("music", "/repertoires", "/api/music/repertoires", "music:setlist"),
     ("music", "/repertoire-songs", "/api/music/repertoire-songs", "music:setlist"),
+    ("music", "/availability/me", "/api/music/availability/me?month=2300-01", "music:disponibilidad"),
+    ("music", "/availability", "/api/music/availability?month=2300-01", "music:rol"),
+    ("music", "/band-schedule/me", "/api/music/band-schedule/me?month=2300-01", "music:disponibilidad"),
+    ("music", "/band-schedule", "/api/music/band-schedule?month=2300-01", "music:rol"),
+    ("music", "/musicians", "/api/music/musicians", "music:rol"),
+    ("music", "/band-positions", "/api/music/band-positions", "music:rol"),
 ]
 
 
