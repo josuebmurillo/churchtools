@@ -881,33 +881,55 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return [...ordered, ...remaining]
   }, [selectedRepertoire, repertoireSongs.data, songsById, setlistOrderOverrideIds])
 
-  // Referencia al armar un setlist: lo cantado en los últimos cultos (pasados y con canciones).
+  // Referencia al elegir canciones: los 4 repertorios anteriores al culto que se está armando
+  // (no a hoy). Al preparar el culto del domingo próximo se ven los 4 cultos previos a ese día.
+  const recentRepertoiresReferenceKey = selectedRehearsal ? eventDateKey(selectedRehearsal) || todayKey : todayKey
   const recentRepertoires = useMemo(() => {
-    return pastRehearsalCards
-      .filter((item) => item.repertoire)
+    const selectedEvent = selectedRehearsal?.schedule.event_id
+    const seen = new Set<number>()
+    return [...rehearsalCards]
+      .reverse()
+      .filter((item) => {
+        const key = eventDateKey(item)
+        if (!item.repertoire || item.schedule.event_id === selectedEvent || !key) return false
+        if (key >= recentRepertoiresReferenceKey || seen.has(item.repertoire.id)) return false
+        seen.add(item.repertoire.id)
+        return true
+      })
       .map((item) => {
         const repertoire = item.repertoire as Repertoire
         const songs = repertoireSongs.data
           .filter((song) => song.repertoire_id === repertoire.id)
           .sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999))
-          .map((song) => songsById.get(song.song_id)?.name ?? `Canción #${song.song_id}`)
-
+          .map((song) => ({ id: song.song_id, name: songsById.get(song.song_id)?.name ?? `Canción #${song.song_id}` }))
         return {
           id: repertoire.id,
           eventId: repertoire.event_id,
           eventName: item.eventName,
-          date: item.date?.split('T')[0] ?? 'Sin fecha',
+          date: eventDateKey(item),
           songs,
         }
       })
       .filter((item) => item.songs.length > 0)
-      .sort((a, b) => {
-        const dateOrder = b.date.localeCompare(a.date)
-        if (dateOrder !== 0) return dateOrder
-        return b.id - a.id
-      })
       .slice(0, 4)
-  }, [pastRehearsalCards, repertoireSongs.data, songsById])
+  }, [rehearsalCards, selectedRehearsal, recentRepertoiresReferenceKey, repertoireSongs.data, songsById])
+
+  // Por canción: en cuántos de esos 4 repertorios salió y cuándo fue la última vez.
+  const songRecency = useMemo(() => {
+    const map = new Map<number, { times: number; lastDate: string; lastEvent: string }>()
+    recentRepertoires.forEach((repertoire) => {
+      repertoire.songs.forEach((song) => {
+        const current = map.get(song.id)
+        if (current) {
+          current.times += 1
+        } else {
+          // recentRepertoires va del más reciente al más antiguo: la primera vez es la última que se cantó.
+          map.set(song.id, { times: 1, lastDate: repertoire.date, lastEvent: repertoire.eventName })
+        }
+      })
+    })
+    return map
+  }, [recentRepertoires])
 
   // Selector de canciones del setlist: agrupado por estado (activas primero) y sin las que ya están.
   const setlistSongOptionGroups = useMemo(() => {
@@ -3656,61 +3678,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 </select>
               </label>
 
-              <div className="music-setlist-recent-card" role="region" aria-label="Repertorios recientes">
-                <div className="music-setlist-recent-card__header">
-                  <div>
-                    <h4>Lo que se cantó en los últimos cultos</h4>
-                    <p>Para no repetir de más y mantener variedad al armar el próximo setlist.</p>
-                  </div>
-                </div>
-
-                {recentRepertoires.length === 0 ? (
-                  <div className="music-empty-state">
-                    <span>Todavía no hay cultos pasados con setlist.</span>
-                  </div>
-                ) : (
-                  <div className="music-setlist-recent-table-wrap">
-                    <table className="music-setlist-recent-table">
-                      <thead>
-                        <tr>
-                          <th>Evento</th>
-                          <th>Fecha</th>
-                          <th>Canciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recentRepertoires.map((item) => (
-                          <tr key={`recent-repertoire-${item.id}`}>
-                            <td>
-                              <div className="music-setlist-recent-event">
-                                <strong>{item.eventName}</strong>
-                                {relativeDayLabel(item.date, todayKey) && (
-                                  <span>{relativeDayLabel(item.date, todayKey)}</span>
-                                )}
-                              </div>
-                            </td>
-                            <td>{formatShortDate(item.date)}</td>
-                            <td>
-                              {item.songs.length === 0 ? (
-                                <span className="muted">Sin canciones</span>
-                              ) : (
-                                <div className="music-setlist-recent-songs">
-                                  {item.songs.map((songName, index) => (
-                                    <span key={`recent-repertoire-${item.id}-song-${index}`} className="music-setlist-recent-song-chip">
-                                      {index + 1}. {songName}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
 
               {!selectedRehearsal ? (
                 <div className="table-row loading">Selecciona un culto/evento para editar su setlist.</div>
@@ -3734,17 +3701,34 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                           <option value="">Selecciona canción</option>
                           {setlistSongOptionGroups.map((group) => (
                             <optgroup key={`setlist-song-group-${group.status || 'none'}`} label={`${group.label} (${group.songs.length})`}>
-                              {group.songs.map((song) => (
-                                <option key={`setlist-song-${song.id}`} value={song.id}>
-                                  {song.name}
-                                  {song.key ? ` · ${song.key}` : ''}
-                                  {song.version_artist || song.author ? ` — ${song.version_artist || song.author}` : ''}
-                                </option>
-                              ))}
+                              {group.songs.map((song) => {
+                                const recency = songRecency.get(song.id)
+                                return (
+                                  <option key={`setlist-song-${song.id}`} value={song.id}>
+                                    {song.name}
+                                    {song.key ? ` · ${song.key}` : ''}
+                                    {song.version_artist || song.author ? ` — ${song.version_artist || song.author}` : ''}
+                                    {recency ? `  ↻ ${recency.times} de ${recentRepertoires.length}` : ''}
+                                  </option>
+                                )
+                              })}
                             </optgroup>
                           ))}
                         </select>
                       </label>
+                      {setlistForm.song_id && (() => {
+                        const recency = songRecency.get(Number(setlistForm.song_id))
+                        return recency ? (
+                          <p className="setlist-recency-hint setlist-recency-hint--repeat" role="status">
+                            Se cantó en {recency.times} de los últimos {recentRepertoires.length} cultos. La última vez:{' '}
+                            {formatShortDate(recency.lastDate)} ({recency.lastEvent}).
+                          </p>
+                        ) : recentRepertoires.length > 0 ? (
+                          <p className="setlist-recency-hint" role="status">
+                            No se cantó en los últimos {recentRepertoires.length} cultos.
+                          </p>
+                        ) : null
+                      })()}
                       <label className="field">
                         Tonalidad (opcional)
                         <input
@@ -3769,6 +3753,60 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                         Agregar canción
                       </button>
                     </form>
+
+                    <section className="setlist-recent" aria-label="Últimos repertorios antes de este culto">
+                      <h4>
+                        Últimos {recentRepertoires.length || 4} repertorios
+                        <span> antes del {formatShortDate(recentRepertoiresReferenceKey)}</span>
+                      </h4>
+                      {recentRepertoires.length === 0 ? (
+                        <p className="demo-meta">No hay cultos anteriores con setlist.</p>
+                      ) : (
+                        <>
+                          <p className="demo-meta">
+                            Toca una canción para elegirla. <span className="setlist-recent__legend is-in-setlist">✓ ya está</span> en este setlist.
+                          </p>
+                          <ol className="setlist-recent__list">
+                            {recentRepertoires.map((repertoire) => (
+                              <li key={`setlist-recent-${repertoire.id}`} className="setlist-recent__item">
+                                <div className="setlist-recent__head">
+                                  <strong>{formatShortDate(repertoire.date)}</strong>
+                                  <span>{repertoire.eventName}</span>
+                                </div>
+                                <div className="setlist-recent__songs">
+                                  {repertoire.songs.map((song, index) => {
+                                    const inSetlist = setlistEditorItems.some((item) => item.songId === song.id)
+                                    const isSelected = setlistForm.song_id === String(song.id)
+                                    const times = songRecency.get(song.id)?.times ?? 1
+                                    return (
+                                      <button
+                                        key={`setlist-recent-${repertoire.id}-${index}`}
+                                        type="button"
+                                        className={`setlist-recent__song ${inSetlist ? 'is-in-setlist' : ''} ${isSelected ? 'is-selected' : ''} ${times > 1 ? 'is-repeated' : ''}`}
+                                        disabled={inSetlist}
+                                        aria-label={`${song.name}${times > 1 ? `, cantada en ${times} de los últimos ${recentRepertoires.length}` : ''}${inSetlist ? ', ya está en este setlist' : ''}`}
+                                        onClick={() => setSetlistForm({ ...setlistForm, song_id: String(song.id) })}
+                                        title={
+                                          inSetlist
+                                            ? 'Ya está en este setlist'
+                                            : times > 1
+                                              ? `Se cantó en ${times} de los últimos ${recentRepertoires.length} cultos`
+                                              : 'Elegir esta canción'
+                                        }
+                                      >
+                                        {inSetlist ? '✓ ' : ''}
+                                        {song.name}
+                                        {times > 1 && <span className="setlist-recent__times">×{times}</span>}
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        </>
+                      )}
+                    </section>
                   </div>
 
                   <div className="music-setlist-table">

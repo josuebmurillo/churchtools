@@ -5411,3 +5411,130 @@ textarea {
     overflow-wrap: anywhere;
   }
 }
+
+/* ── Setlist: últimos repertorios junto al selector ─────────── */
+.setlist-recency-hint {
+  margin: -0.2rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary-dark);
+}
+
+.setlist-recency-hint--repeat {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.setlist-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+}
+
+.setlist-recent h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.setlist-recent h4 span {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.setlist-recent .demo-meta {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.setlist-recent__legend {
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.setlist-recent__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.setlist-recent__item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in srgb, var(--surface-muted) 55%, var(--surface));
+}
+
+.setlist-recent__head {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+  font-size: 0.82rem;
+  margin-bottom: 0.4rem;
+  min-width: 0;
+}
+
+.setlist-recent__head span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setlist-recent__songs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.setlist-recent__song {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  padding: 0.22rem 0.6rem;
+  min-height: 30px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.setlist-recent__song:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+}
+
+.setlist-recent__song.is-repeated {
+  border-color: #f59e0b;
+}
+
+.setlist-recent__song.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.setlist-recent__song.is-in-setlist {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary-dark);
+  cursor: default;
+  font-weight: 600;
+}
+
+.setlist-recent__times {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.setlist-recent__song.is-selected .setlist-recent__times {
+  color: #fff;
+}
