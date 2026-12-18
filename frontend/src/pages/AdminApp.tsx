@@ -16,6 +16,7 @@ import AdminHeader from '../components/AdminHeader'
 import AdminSidebar, { type AdminSection } from '../components/AdminSidebar'
 import AdminUsersPanel from '../components/AdminUsersPanel'
 import VendorsPanel from '../components/VendorsPanel'
+import VolunteerShiftsPanel from '../components/VolunteerShiftsPanel'
 import CalendarPanel from '../components/CalendarPanel'
 import ConsejeriaPanel from '../components/ConsejeriaPanel'
 import DashboardSummary from '../components/DashboardSummary'
@@ -1388,6 +1389,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         )}
 
         {allowedSections.includes('proveedores') && activeSection === 'proveedores' && <VendorsPanel />}
+        {allowedSections.includes('voluntarios') && activeSection === 'voluntarios' && <VolunteerShiftsPanel />}
         {activeSection === 'agenda' && <MyAgenda />}
         </ErrorBoundary>
       </main>

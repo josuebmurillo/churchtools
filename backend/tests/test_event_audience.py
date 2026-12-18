@@ -17,7 +17,7 @@ FUTURE = "2099-03-14T10:00:00"
 
 
 def _admin(client):
-    return user_headers(client, "eventos", "volunteers:eventos", "admin:ministerios")
+    return user_headers(client, "eventos", "volunteers:eventos", "admin:ministerios", "admin:personas")
 
 
 def _person(client, headers, name):

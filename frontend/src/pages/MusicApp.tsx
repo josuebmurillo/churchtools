@@ -10,6 +10,8 @@ import Panel from '../components/Panel'
 import ModalPortal from '../components/ModalPortal'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
+import MusicAvailability from '../components/MusicAvailability'
+import BandSchedulePlanner from '../components/BandSchedulePlanner'
 import { useApiData } from '../hooks/useApiData'
 import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail } from '../services/api'
 import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
@@ -4182,6 +4184,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             ) : null}
           </section>
         )}
+        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
+        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
         </ErrorBoundary>
 
         {fullScreenPdfUrl ? (

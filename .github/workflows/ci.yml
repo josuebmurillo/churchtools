@@ -1,5 +1,5 @@
 # Integración continua: backend (ruff + pytest en SQLite y PostgreSQL), frontend (ESLint + build de
-# ambas apps) e imágenes Docker. Corre en cada push y pull request; no publica nada.
+# las tres apps) e imágenes Docker. Corre en cada push y pull request; no publica nada.
 name: CI
 
 on:
@@ -85,6 +85,10 @@ jobs:
         run: npm run build
         env:
           VITE_APP_VARIANT: music
+      - name: Build (voluntarios)
+        run: npm run build
+        env:
+          VITE_APP_VARIANT: volunteers
 
   docker:
     name: Imágenes Docker
@@ -99,3 +103,5 @@ jobs:
         run: docker build --build-arg VITE_APP_VARIANT=admin -t churchtools-frontend:ci frontend
       - name: Imagen del frontend (músicos)
         run: docker build --build-arg VITE_APP_VARIANT=music -t churchtools-music-frontend:ci frontend
+      - name: Imagen del frontend (voluntarios)
+        run: docker build --build-arg VITE_APP_VARIANT=volunteers -t churchtools-volunteers-frontend:ci frontend

@@ -25,6 +25,14 @@ PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
         "/songs": "music:canciones",
         "/repertoires": "music:setlist",
         "/repertoire-songs": "music:setlist",
+        # Cada músico marca sus días; el rol lo arma quien tiene music:rol. El orden importa:
+        # "/availability/me" va antes que "/availability".
+        "/availability/me": "music:disponibilidad",
+        "/availability": "music:rol",
+        "/band-schedule/me": "music:disponibilidad",
+        "/band-schedule": "music:rol",
+        "/musicians": "music:rol",
+        "/band-positions": "music:rol",
     },
 }
 
@@ -36,6 +44,12 @@ READ_ALTERNATIVE_PERMISSIONS: dict[str, dict[str, frozenset[str]]] = {
     "events": {
         "/events": MUSIC_READ_PERMISSIONS,
         "/event-schedules": MUSIC_READ_PERMISSIONS,
+    },
+    # Todo músico ve el rol del mes y quién toca qué; armarlo y editarlo pide music:rol.
+    "music": {
+        "/band-schedule": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
+        "/musicians": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
+        "/band-positions": MUSIC_READ_PERMISSIONS | {"music:disponibilidad"},
     },
 }
 
@@ -55,8 +69,13 @@ def read_alternatives(module: str, relative_path: str, method: str) -> frozenset
 # ver app/core/signed_urls.py.
 SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms", "pdfs", "multitracks"})
 
-# Subir o borrar PDF y multipistas: solo quien edita canciones.
+# Escribir (POST, PUT, PATCH, DELETE) en estos módulos pide un permiso; leer solo pide sesión.
+# PDF y multipistas: quien edita canciones. Personas y grupos: admin:personas. Comunicados:
+# admin:comunicados. Así un voluntario con sesión no puede cambiar ni borrar fichas.
 WRITE_PERMISSIONS: dict[str, str] = {
+    "people": "admin:personas",
+    "groups": "admin:personas",
+    "comms": "admin:comunicados",
     "pdfs": "music:canciones",
     "multitracks": "music:canciones",
 }

@@ -39,9 +39,9 @@ Frontend (se fijan al compilar):
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
-| `VITE_APP_VARIANT` | `admin` | `admin` o `music` |
+| `VITE_APP_VARIANT` | `admin` | `admin`, `music` o `volunteers` |
 | `VITE_API_BASE_URL` | `/api` | Base de la API |
-| `VITE_ADMIN_APP_URL` / `VITE_MUSIC_APP_URL` | dirección actual | Dirección pública de cada app, para los enlaces de invitación. En Docker salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` del `.env` (por defecto `https://localhost` y `https://localhost:8443`). |
+| `VITE_ADMIN_APP_URL` / `VITE_MUSIC_APP_URL` / `VITE_VOLUNTEERS_APP_URL` | dirección actual | Dirección pública de cada app, para los enlaces de invitación y para mandar a cada cuenta a su app. En Docker salen de `ADMIN_APP_URL`, `MUSIC_APP_URL` y `VOLUNTEERS_APP_URL` del `.env` (por defecto `https://localhost`, `https://localhost:8443` y `https://localhost:8444`). |
 
 ## Docker
 
@@ -59,9 +59,10 @@ Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La i
 |---|---|---|
 | `frontend` (administración) | 8080 → redirige a `https://localhost/` | 443 |
 | `music-frontend` (músicos) | 8081 → redirige a `https://localhost:8443/` | 8443 |
+| `volunteers-frontend` (voluntarios) | 8082 → redirige a `https://localhost:8444/` | 8444 |
 | `backend` | 8000 | — |
 
-`frontend/nginx.conf` es una plantilla de la imagen oficial de nginx: la variable `HTTPS_PORT` (por defecto `443`, `8443` para `music-frontend` en `docker-compose.yml`) arma la redirección. Si cambias el puerto HTTPS publicado, cambia también `HTTPS_PORT`.
+`frontend/nginx.conf` es una plantilla de la imagen oficial de nginx: la variable `HTTPS_PORT` (por defecto `443`; `8443` para `music-frontend` y `8444` para `volunteers-frontend` en `docker-compose.yml`) arma la redirección. Si cambias el puerto HTTPS publicado, cambia también `HTTPS_PORT`.
 
 ## Primer usuario y cuentas nuevas
 
@@ -87,6 +88,10 @@ Para correr lo mismo en local: `./scripts/test.sh` (backend y builds) y `docker 
 ## Respaldos
 
 Ver [respaldos](respaldos.md): `scripts/backup_db.sh` (con rotación) y `scripts/restore_db.sh`.
+
+## Migraciones
+
+El esquema se versiona con Alembic y se migra solo al arrancar. Para cambiar un modelo, ver [migraciones](migraciones.md).
 
 ## Datos
 

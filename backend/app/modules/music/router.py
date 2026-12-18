@@ -601,3 +601,9 @@ def delete_repertoire_song(item_id: int):
         renumber_repertoire_songs(db, repertoire_id)
         db.commit()
         return {"deleted": True, "id": item_id}
+
+
+# Disponibilidad de los músicos y rol mensual de bandas (usa el Base de este módulo).
+from app.modules.music import bands  # noqa: E402
+
+router.include_router(bands.router)

@@ -24,6 +24,12 @@ CASES = [
     ("music", "/songs", "/api/music/songs", "music:canciones"),
     ("music", "/repertoires", "/api/music/repertoires", "music:setlist"),
     ("music", "/repertoire-songs", "/api/music/repertoire-songs", "music:setlist"),
+    ("music", "/availability/me", "/api/music/availability/me?month=2300-01", "music:disponibilidad"),
+    ("music", "/availability", "/api/music/availability?month=2300-01", "music:rol"),
+    ("music", "/band-schedule/me", "/api/music/band-schedule/me?month=2300-01", "music:disponibilidad"),
+    ("music", "/band-schedule", "/api/music/band-schedule?month=2300-01", "music:rol"),
+    ("music", "/musicians", "/api/music/musicians", "music:rol"),
+    ("music", "/band-positions", "/api/music/band-positions", "music:rol"),
 ]
 
 
@@ -92,3 +98,38 @@ def test_permission_does_not_open_sibling_rules(client):
 def test_health_is_always_public(client):
     for module in PROTECTED_MODULE_PERMISSIONS:
         assert client.get(f"/api/{module}/health").status_code == 200, module
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "permission"),
+    [
+        ("/api/people/people", {"name": "Ficha de prueba", "status": "activo"}, "admin:personas"),
+        (
+            "/api/groups/small-groups",
+            {"name": "Grupo de prueba", "leader_person_id": "LEADER"},
+            "admin:personas",
+        ),
+        (
+            "/api/comms/announcements",
+            {"title": "Aviso", "content": "Texto", "audience": "all"},
+            "admin:comunicados",
+        ),
+    ],
+)
+def test_writing_people_groups_and_comms_needs_permission(client, path, body, permission):
+    """Leer solo pide sesión; crear, editar o borrar pide el permiso de escritura."""
+    if body.get("leader_person_id") == "LEADER":
+        from helpers import user_headers
+
+        admin = user_headers(client, "admin", "admin:personas")
+        leader = client.post("/api/people/people", json={"name": "Líder", "status": "activo"}, headers=admin)
+        body = {**body, "leader_person_id": leader.json()["id"]}
+    headers, user_id = _new_user(client)
+    assert client.get(path, headers=headers).status_code == 200
+    assert client.post(path, json=body, headers=headers).status_code == 403
+
+    _grant(user_id, permission)
+    created = client.post(path, json=body, headers=headers)
+    assert created.status_code == 200, created.text
+    item_id = created.json()["id"]
+    assert client.delete(f"{path}/{item_id}", headers=headers).status_code == 200

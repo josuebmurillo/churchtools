@@ -1,6 +1,17 @@
 # Respaldos
 
-## Base de datos
+## Respaldo diario automático
+
+El servicio `db-backup` de `docker-compose.yml` hace un respaldo de `church_db` cada día y conserva los 14 más recientes. Arranca con el resto del stack (`docker compose up -d`).
+
+- Revisa cada 10 minutos si ya hay respaldo de hoy. Si no lo hay y ya pasó la hora `BACKUP_HOUR` (3 a. m. por defecto, hora de `BACKUP_TZ`), hace uno. Si el equipo estaba apagado a esa hora, lo hace apenas vuelva a encender.
+- Los archivos quedan en `BACKUP_HOST_DIR` (por defecto `backups/`) con el mismo formato que `scripts/backup_db.sh`, así que se restauran igual.
+- **Copias fuera del equipo:** en `.env`, apunta `BACKUP_HOST_DIR` a una carpeta sincronizada (OneDrive, Google Drive) o a un disco externo y vuelve a correr `docker compose up -d db-backup`. Un respaldo que solo vive en el mismo disco que la base no sirve si ese disco falla.
+- Ver qué hizo: `docker compose logs db-backup`. Detenerlo: `docker compose stop db-backup`.
+- Código: `scripts/backup_loop.sh`. Probar un respaldo al momento, sin esperar la hora:
+  `docker compose run --rm -e BACKUP_ONCE=1 db-backup`.
+
+## Base de datos (a mano)
 
 `scripts/backup_db.sh` guarda un respaldo de `church_db` en `backups/` (ignorada por git) y
 conserva los 14 más recientes.

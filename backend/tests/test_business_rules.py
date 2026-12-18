@@ -23,6 +23,8 @@ def _admin(client):
         "volunteers:eventos",
         "volunteers:turnos",
         "volunteers:asignaciones",
+        "admin:personas",
+        "admin:comunicados",
     )
 
 

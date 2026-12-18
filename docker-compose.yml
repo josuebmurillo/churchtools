@@ -1,4 +1,4 @@
-# Stack local: base de datos, backend (monolito modular) y las dos apps de frontend.
+# Stack local: base de datos, backend (monolito modular), las tres apps de frontend y el respaldo diario.
 # Antes de levantarlo, crear un archivo .env en la raíz (ver .env.example).
 name: churchtools
 
@@ -48,6 +48,7 @@ services:
         VITE_APP_VARIANT: admin
         VITE_ADMIN_APP_URL: ${ADMIN_APP_URL:-https://localhost}
         VITE_MUSIC_APP_URL: ${MUSIC_APP_URL:-https://localhost:8443}
+        VITE_VOLUNTEERS_APP_URL: ${VOLUNTEERS_APP_URL:-https://localhost:8444}
     ports:
       - "8080:80"
       - "443:443"
@@ -64,6 +65,7 @@ services:
         VITE_APP_VARIANT: music
         VITE_ADMIN_APP_URL: ${ADMIN_APP_URL:-https://localhost}
         VITE_MUSIC_APP_URL: ${MUSIC_APP_URL:-https://localhost:8443}
+        VITE_VOLUNTEERS_APP_URL: ${VOLUNTEERS_APP_URL:-https://localhost:8444}
     environment:
       # Debe coincidir con el puerto del host mapeado a 443 (redirección HTTP→HTTPS).
       HTTPS_PORT: "8443"
@@ -75,6 +77,47 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # App de voluntarios: turnos, reuniones y eventos de los equipos de cada persona.
+  volunteers-frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_APP_VARIANT: volunteers
+        VITE_ADMIN_APP_URL: ${ADMIN_APP_URL:-https://localhost}
+        VITE_MUSIC_APP_URL: ${MUSIC_APP_URL:-https://localhost:8443}
+        VITE_VOLUNTEERS_APP_URL: ${VOLUNTEERS_APP_URL:-https://localhost:8444}
+    environment:
+      # Debe coincidir con el puerto del host mapeado a 443 (redirección HTTP→HTTPS).
+      HTTPS_PORT: "8444"
+    ports:
+      - "8082:80"
+      - "8444:443"
+    volumes:
+      - ./frontend/certs:/etc/nginx/certs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Respaldo diario de la base (ver docs/respaldos.md). Solo lee: pg_dump a ${BACKUP_HOST_DIR}.
+  db-backup:
+    image: postgres:15-alpine
+    entrypoint: ["sh", "/backup_loop.sh"]
+    environment:
+      PGHOST: app-db
+      PGDATABASE: church_db
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      TZ: ${BACKUP_TZ:-America/Costa_Rica}
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./scripts/backup_loop.sh:/backup_loop.sh:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    depends_on:
+      app-db:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   app_db_data:
