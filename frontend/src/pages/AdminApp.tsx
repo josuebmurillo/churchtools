@@ -45,6 +45,7 @@ import type {
   Consejeria,
   DiscipleshipCourse,
   Event,
+  EventAudience,
   EventSchedule,
   AttendanceReport,
   AttendanceSnapshot,
@@ -207,6 +208,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     schedule: '',
     is_worship: false,
     timeline_blocks: '',
+    audience: 'general' as EventAudience,
+    team_id: '',
   })
   const [calendarReservationForm, setCalendarReservationForm] = useState({
     id: '',
@@ -849,6 +852,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       schedule: '',
       is_worship: false,
       timeline_blocks: '',
+      audience: 'general',
+      team_id: '',
     })
     setCalendarReservationForm({
       id: '',
@@ -930,6 +935,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         ministry_id: calendarEventForm.ministry_id ? Number(calendarEventForm.ministry_id) : null,
         schedule: calendarEventForm.schedule || null,
         is_worship: calendarEventForm.is_worship,
+        audience: calendarEventForm.audience,
+        team_id: calendarEventForm.audience === 'team' && calendarEventForm.team_id ? Number(calendarEventForm.team_id) : null,
       }
 
       let eventId = calendarEventForm.id ? Number(calendarEventForm.id) : null
@@ -1328,6 +1335,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             responsableName={responsableName}
             setResponsableName={setResponsableName}
             ministries={ministries.data}
+            teams={teams.data}
             facilities={facilities.data}
             people={people.data}
             serverPeople={serverPeople}

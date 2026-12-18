@@ -33,6 +33,8 @@ const AgendaCard = ({
   const dayKey = dateKeyOf(event.date)
   const relative = relativeDayLabel(dayKey, todayKey)
   const time = timeOf(event.date)
+  // "vie, 18 dic" → "vie" y "dic" para el bloque de fecha.
+  const [weekday = '', , month = ''] = formatShortDate(dayKey).replace(',', '').split(' ')
 
   const answer = async (status: RsvpStatus, nextNote = note) => {
     setSaving(status)
@@ -49,9 +51,9 @@ const AgendaCard = ({
   return (
     <li className={`agenda-card ${event.rsvp ? `agenda-card--${event.rsvp}` : 'agenda-card--pending'}`}>
       <div className="agenda-card__date" aria-hidden="true">
-        <span className="agenda-card__weekday">{formatShortDate(dayKey).split(' ')[0]}</span>
+        <span className="agenda-card__weekday">{weekday}</span>
         <strong>{Number(dayKey.split('-')[2]) || '–'}</strong>
-        <span>{formatShortDate(dayKey).split(' ').slice(2).join(' ')}</span>
+        <span>{month}</span>
       </div>
       <div className="agenda-card__body">
         <div className="agenda-card__title">

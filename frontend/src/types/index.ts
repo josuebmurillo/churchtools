@@ -6,7 +6,17 @@ export type Column = {
 }
 
 export type Ministry = { id: number; name: string; description?: string | null; parent_id?: number | null }
-export type Event = { id: number; name: string; date?: string | null; ministry_id?: number | null; schedule?: string | null; is_worship: boolean }
+export type EventAudience = 'general' | 'ministry' | 'team'
+export type Event = {
+  id: number
+  name: string
+  date?: string | null
+  ministry_id?: number | null
+  schedule?: string | null
+  is_worship: boolean
+  audience?: EventAudience
+  team_id?: number | null
+}
 export type EventSchedule = { id: number; event_id: number; inicio?: string | null; fin?: string | null; tipo?: string | null; observacion?: string | null; encargado_person_id?: number | null }
 export type AttendanceReport = { total_asistencia: number; total_visitantes: number; total_servidores: number; event_id?: number | null }
 export type AttendanceSnapshot = { id: number; fecha: string; event_id?: number | null; total_asistencia: number; total_visitantes: number; total_servidores: number; event_name?: string }

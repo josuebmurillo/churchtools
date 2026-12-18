@@ -5342,3 +5342,72 @@ textarea {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
   color: color-mix(in srgb, var(--danger) 80%, var(--text));
 }
+
+/* ── ¿A quién va dirigido? (formulario de evento) ──────────── */
+.audience-picker {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.audience-picker legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.audience-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.audience-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.audience-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.audience-option.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary-dark);
+}
+
+.audience-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .audience-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .agenda-stats .summary-kpi.card {
+    padding: 10px;
+  }
+
+  .agenda-stats .demo-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.02em;
+    overflow-wrap: anywhere;
+  }
+}

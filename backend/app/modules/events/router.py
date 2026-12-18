@@ -448,6 +448,14 @@ def now_iso() -> str:
     return datetime.now(LOCAL_TZ).replace(microsecond=0).isoformat()
 
 
+def labelled(kind: str, name: str) -> str:
+    """"Equipo Alabanza"; si el nombre ya empieza con el tipo ("Equipo Jóvenes"), no se repite."""
+    name = (name or "").strip()
+    if not name:
+        return kind
+    return name if name.lower().startswith(kind.lower()) else f"{kind} {name}"
+
+
 def is_active_member(member) -> bool:
     return (member.estado or "").strip().lower() not in INACTIVE_MEMBER_STATES
 
@@ -489,10 +497,10 @@ def audience_label(db, event: EventModel) -> str:
 
     if event.audience == "team" and event.team_id:
         team = db.get(ministries.TeamModel, event.team_id)
-        return f"Equipo {team.name}" if team else "Equipo"
+        return labelled("Equipo", team.name) if team else "Equipo"
     if event.audience == "ministry" and event.ministry_id:
         ministry = db.get(ministries.MinistryModel, event.ministry_id)
-        return f"Ministerio {ministry.name}" if ministry else "Ministerio"
+        return labelled("Ministerio", ministry.name) if ministry else "Ministerio"
     return "Toda la iglesia"
 
 
@@ -519,7 +527,7 @@ def group_invitees(db, event: EventModel) -> dict[int, list[str]]:
     for member in members:
         if not is_active_member(member):
             continue
-        label = f"Equipo {teams.get(member.team_id, member.team_id)}"
+        label = labelled("Equipo", str(teams.get(member.team_id, member.team_id)))
         current = reasons.setdefault(member.person_id, [])
         if label not in current:
             current.append(label)
@@ -563,9 +571,9 @@ def person_scope_reasons(db, person_id: int, events: list[EventModel]) -> dict[i
         if audience == "general":
             reasons.append("Toda la iglesia")
         elif audience == "team" and event.team_id in team_ids:
-            reasons.append(f"Equipo {teams[event.team_id].name}")
+            reasons.append(labelled("Equipo", teams[event.team_id].name))
         elif audience == "ministry" and event.ministry_id in ministry_ids:
-            reasons.append(f"Ministerio {ministry_names.get(event.ministry_id, '')}".strip())
+            reasons.append(labelled("Ministerio", ministry_names.get(event.ministry_id, "")))
         if event.id in guest_events:
             reasons.append(GUEST_REASON)
         if reasons:
