@@ -50,7 +50,8 @@ const TrackingPanel = ({
   peopleError,
 }: TrackingPanelProps) => {
   const [selectedRow, setSelectedRow] = useState<TrackingRow | null>(null)
-  const doughnutLegendPosition = window.matchMedia('(min-width: 1024px)').matches ? 'right' : 'bottom'
+  // Abajo siempre: las tarjetas son angostas y a la derecha la leyenda se cortaba.
+  const doughnutLegendPosition = 'bottom' as const
 
   const rows = useMemo(() => filteredTrackingRows as TrackingRow[], [filteredTrackingRows])
 
@@ -73,7 +74,7 @@ const TrackingPanel = ({
               <Doughnut
                 data={genderDoughnut}
                 options={{
-                  plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b' } } },
+                  plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b', boxWidth: 10, boxHeight: 10, padding: 8, font: { size: 11 } } } },
                   cutout: '65%',
                 }}
               />
@@ -128,7 +129,7 @@ const TrackingPanel = ({
                 <Doughnut
                   data={maritalDoughnut}
                   options={{
-                    plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b' } } },
+                    plugins: { legend: { position: doughnutLegendPosition, labels: { color: '#64748b', boxWidth: 10, boxHeight: 10, padding: 8, font: { size: 11 } } } },
                     cutout: '65%',
                   }}
                 />

@@ -7,6 +7,8 @@ de un módulo puede exigir un permiso concreto. La ruta se evalúa relativa al m
 
 from fastapi import Header, HTTPException, Request
 
+from app.core.signed_urls import accepts_signature, has_valid_signature
+
 PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
     "ministries": {"*": "admin:ministerios"},
     "calendar": {"*": "admin:calendario"},
@@ -27,8 +29,58 @@ PROTECTED_MODULE_PERMISSIONS: dict[str, dict[str, str]] = {
 }
 
 
+# Solo lectura (GET) con otro permiso: los músicos ven los cultos y su cronograma para armar el
+# setlist y ensayar, pero no pueden crearlos ni cambiarlos (eso sigue pidiendo volunteers:eventos).
+MUSIC_READ_PERMISSIONS: frozenset[str] = frozenset({"music:general", "music:ensayo", "music:setlist"})
+READ_ALTERNATIVE_PERMISSIONS: dict[str, dict[str, frozenset[str]]] = {
+    "events": {
+        "/events": MUSIC_READ_PERMISSIONS,
+        "/event-schedules": MUSIC_READ_PERMISSIONS,
+    },
+}
+
+
+def read_alternatives(module: str, relative_path: str, method: str) -> frozenset[str]:
+    if method != "GET":
+        return frozenset()
+    for prefix, permissions in READ_ALTERNATIVE_PERMISSIONS.get(module, {}).items():
+        if relative_path == prefix or relative_path.startswith(f"{prefix}/"):
+            return permissions
+    return frozenset()
+
+
+# Módulos que no exigen un permiso concreto para leer, pero sí una sesión válida:
+# datos personales (people, groups, comms) y archivos de música (pdfs, multitracks).
+# Los archivos en sí (audio, PDF) también se pueden abrir con una URL firmada que entrega la API:
+# ver app/core/signed_urls.py.
+SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms", "pdfs", "multitracks"})
+
+# Subir o borrar PDF y multipistas: solo quien edita canciones.
+WRITE_PERMISSIONS: dict[str, str] = {
+    "pdfs": "music:canciones",
+    "multitracks": "music:canciones",
+}
+
+
+# Rutas personales: cualquiera con sesión ve y responde sus propias invitaciones ("Mi agenda").
+SESSION_ONLY_PATHS: dict[str, tuple[str, ...]] = {"events": ("/my-agenda",)}
+
+
+def is_session_only(module: str, relative_path: str) -> bool:
+    return any(
+        relative_path == prefix or relative_path.startswith(f"{prefix}/")
+        for prefix in SESSION_ONLY_PATHS.get(module, ())
+    )
+
+
+def requires_session(module: str, relative_path: str) -> bool:
+    if is_session_only(module, relative_path):
+        return True
+    return module in SESSION_REQUIRED_MODULES and relative_path != "/health"
+
+
 def required_permission(module: str, relative_path: str) -> str | None:
-    if relative_path == "/health":
+    if relative_path == "/health" or is_session_only(module, relative_path):
         return None
     rules = PROTECTED_MODULE_PERMISSIONS.get(module)
     if not rules:
@@ -46,15 +98,28 @@ def module_guard(module: str):
 
     def guard(request: Request, authorization: str | None = Header(default=None)) -> None:
         relative_path = request.url.path[len(f"/api/{module}") :] or "/"
+        # Archivos de audio/PDF: una URL firmada vigente basta (el navegador no envía el token).
+        if (
+            request.method in ("GET", "HEAD")
+            and accepts_signature(module, relative_path)
+            and has_valid_signature(request.url.path, request.url.query)
+        ):
+            return
         permission = required_permission(module, relative_path)
-        if permission is None:
+        if permission is None and request.method not in ("GET", "HEAD") and relative_path != "/health":
+            permission = WRITE_PERMISSIONS.get(module)
+        if permission is None and not requires_session(module, relative_path):
             return
         if not authorization:
-            raise HTTPException(status_code=401, detail="Authentication required")
+            raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
         # Import diferido: el módulo de seguridad depende de core.db, no de este archivo.
         from app.modules.security.router import permission_names_from_authorization
 
-        if permission not in permission_names_from_authorization(authorization):
-            raise HTTPException(status_code=403, detail=f"Permission required: {permission}")
+        # Valida el token siempre (401 si no es válido), aunque no se pida un permiso concreto.
+        granted = permission_names_from_authorization(authorization)
+        if permission is not None and permission not in granted:
+            if granted & read_alternatives(module, relative_path, request.method):
+                return
+            raise HTTPException(status_code=403, detail=f"No tienes permiso para esto ({permission}).")
 
     return guard

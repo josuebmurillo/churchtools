@@ -1,6 +1,9 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
-export type AppVariant = 'admin' | 'music'
+/** Vista a la que da acceso un rol. Voluntarios se abre en el build de administración. */
+export type AppVariant = 'admin' | 'music' | 'volunteers'
+/** Cada build de la app: VITE_APP_VARIANT. */
+export type BuildVariant = 'admin' | 'music'
 
 export type AuthRole = {
   id: number
@@ -27,6 +30,7 @@ export type AuthUser = {
 export const VIEW_OPTIONS: Array<{ variant: AppVariant; label: string }> = [
   { variant: 'admin', label: 'Administración' },
   { variant: 'music', label: 'Músicos' },
+  { variant: 'volunteers', label: 'Voluntarios' },
 ]
 
 export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; permissionName: string; label: string }>> = {
@@ -47,6 +51,8 @@ export const MODULE_PERMISSION_OPTIONS: Record<AppVariant, Array<{ key: string; 
     { key: 'setlist', permissionName: 'music:setlist', label: 'Setlist' },
     { key: 'canciones', permissionName: 'music:canciones', label: 'Canciones' },
   ],
+  // Voluntarios solo tiene "Mi agenda", que no pide un permiso aparte.
+  volunteers: [],
 }
 
 const normalizeRoleName = (roleName: string) =>
@@ -56,10 +62,32 @@ const normalizeRoleName = (roleName: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
 
+/** App en la que corre este build (admin o music). */
+export const CURRENT_APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as BuildVariant
+
+/** Build que sirve cada vista: Voluntarios vive en la app de administración. */
+export const buildForVariant = (variant: AppVariant): BuildVariant => (variant === 'music' ? 'music' : 'admin')
+
+/** ¿Alguna de las vistas permitidas se abre en este build? */
+export const canUseBuild = (allowed: AppVariant[], build: BuildVariant): boolean =>
+  allowed.some((variant) => buildForVariant(variant) === build)
+
+/**
+ * Dirección pública de cada app (VITE_ADMIN_APP_URL / VITE_MUSIC_APP_URL al compilar).
+ * Para la app actual se usa la dirección con que se abrió; para la otra, la configurada.
+ */
+export const getAppBaseUrl = (variant: AppVariant): string => {
+  const build = buildForVariant(variant)
+  if (build === CURRENT_APP_VARIANT) return window.location.origin
+  const configured = build === 'music' ? import.meta.env.VITE_MUSIC_APP_URL : import.meta.env.VITE_ADMIN_APP_URL
+  return (configured || window.location.origin).replace(/\/+$/, '')
+}
+
 export const getRoleVariant = (roleName: string): AppVariant | null => {
   const normalized = normalizeRoleName(roleName)
   if (normalized === 'admin' || normalized === 'administracion') return 'admin'
   if (normalized === 'music' || normalized === 'musica' || normalized === 'musicos') return 'music'
+  if (normalized === 'volunteers' || normalized === 'voluntarios' || normalized === 'voluntario') return 'volunteers'
   return null
 }
 
@@ -94,6 +122,48 @@ export function clearAuthUser() {
   localStorage.removeItem('auth_user')
 }
 
+/** Se emite cuando una petición con sesión recibe 401: la app pide la contraseña sin cerrar la vista. */
+export const SESSION_EXPIRED_EVENT = 'church:session-expired'
+let sessionExpiredNotified = false
+
+export const notifySessionExpired = () => {
+  if (sessionExpiredNotified) return
+  sessionExpiredNotified = true
+  window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+}
+
+export const resetSessionExpired = () => {
+  sessionExpiredNotified = false
+}
+
+/** fetch con el token de sesión; devuelve la respuesta tal cual (para quien maneja status y cuerpo). */
+export const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
+  const token = getAuthToken()
+  const headers = new Headers(options.headers || {})
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+  const response = await fetch(url, { ...options, headers })
+  if (response.status === 401 && token) notifySessionExpired()
+  return response
+}
+
+/** Texto para la persona a partir del cuerpo de error del backend ({"detail": ...}). */
+export const readableDetail = (raw: string, status: number): string => {
+  try {
+    const detail = (JSON.parse(raw) as { detail?: unknown }).detail
+    if (typeof detail === 'string' && detail.trim()) return detail
+    if (Array.isArray(detail)) return 'Revisa los datos: hay campos vacíos o con un formato no válido.'
+  } catch {
+    // No era JSON: se usa el texto tal cual.
+  }
+  if (raw.trim() && !raw.trim().startsWith('<')) return raw
+  if (status >= 500) return 'El servidor tuvo un problema. Intenta de nuevo en un momento.'
+  if (status === 403) return 'No tienes permiso para hacer esto.'
+  if (status === 404) return 'No se encontró lo que buscas; quizá alguien lo eliminó.'
+  return `No se pudo completar la acción (error ${status}).`
+}
+
 export const fetchJson = async <T,>(url: string, options: RequestInit = {}): Promise<T> => {
   const token = getAuthToken()
   const headers = new Headers(options.headers || {})
@@ -104,13 +174,13 @@ export const fetchJson = async <T,>(url: string, options: RequestInit = {}): Pro
   if (!response.ok) {
     const detail = await response.text()
     if (response.status === 401) {
-      clearAuthToken()
-      clearAuthUser()
-      localStorage.removeItem('auth')
-      throw new Error('Sesion expirada. Inicia sesion nuevamente.')
+      // No se borra nada: la app muestra "Tu sesión venció" y, al volver a entrar, todo sigue donde estaba.
+      if (token) notifySessionExpired()
+      throw new Error('Tu sesión venció. Vuelve a entrar para continuar.')
     }
-    throw new Error(detail || `HTTP ${response.status}`)
+    throw new Error(readableDetail(detail, response.status))
   }
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 

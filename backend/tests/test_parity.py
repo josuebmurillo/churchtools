@@ -37,9 +37,23 @@ def test_no_unexpected_business_routes():
         for method in methods
     }
     system_routes = {("GET", "/api/health")}
+    # Rutas nuevas desde el monolito (no existían en los microservicios).
+    added_routes = {
+        ("GET", "/api/security/auth/setup-status"),
+        ("POST", "/api/security/auth/refresh"),
+        ("GET", "/api/events/my-agenda"),
+        ("PUT", "/api/events/my-agenda/{event_id}/rsvp"),
+        ("GET", "/api/events/event-invitees/{event_id}"),
+        ("POST", "/api/events/event-invitees/{event_id}/guests"),
+        ("DELETE", "/api/events/event-invitees/{event_id}/guests/{person_id}"),
+        ("GET", "/api/security/auth/invitations/{code}"),
+        ("GET", "/api/security/invitations"),
+        ("POST", "/api/security/invitations"),
+        ("DELETE", "/api/security/invitations/{invitation_id}"),
+    }
     extra = sorted(
         route
-        for route in _current_routes() - expected - system_routes
+        for route in _current_routes() - expected - system_routes - added_routes
         if not route[1].startswith(("/openapi", "/docs", "/redoc"))
     )
     assert not extra, f"Rutas nuevas sin registrar en el manifiesto: {extra[:10]}"

@@ -115,6 +115,66 @@ export function useDeleteUser() {
   })
 }
 
+// ── Invitaciones ───────────────────────────────────────────────────────────────
+
+export type InvitationStatus = 'pendiente' | 'usada' | 'vencida' | 'revocada'
+
+export type Invitation = {
+  id: number
+  email: string | null
+  roles: Array<{ id: number; name: string }>
+  permissions: Array<{ id: number; name: string }>
+  created_at: string
+  expires_at: string
+  used_at: string | null
+  used_by: string | null
+  status: InvitationStatus
+}
+
+/** Al crearla, el código se devuelve una sola vez. */
+export type CreatedInvitation = Invitation & { code: string }
+
+export type InvitationCreatePayload = {
+  email: string | null
+  role_ids: number[]
+  permission_ids: number[]
+  expires_in_days: number
+}
+
+const INVITATIONS_KEY = ['invitations']
+
+export function useInvitations() {
+  return useQuery<Invitation[]>({
+    queryKey: INVITATIONS_KEY,
+    queryFn: () => fetchJson<Invitation[]>(buildUrl('security', '/invitations')),
+    staleTime: 15_000,
+  })
+}
+
+export function useCreateInvitation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: InvitationCreatePayload) =>
+      fetchJson<CreatedInvitation>(buildUrl('security', '/invitations'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: INVITATIONS_KEY }),
+  })
+}
+
+export function useRevokeInvitation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) =>
+      fetchJson<{ revoked: boolean; id: number }>(buildUrl('security', `/invitations/${id}`), {
+        method: 'DELETE',
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: INVITATIONS_KEY }),
+  })
+}
+
 export function useAddRolePermission() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -198,7 +198,7 @@ def create_person(payload: PersonCreate):
                 db.query(PersonModel).filter(func.lower(PersonModel.email) == payload.email.lower()).first()
             )
             if existing:
-                raise HTTPException(status_code=400, detail="Email already in use")
+                raise HTTPException(status_code=400, detail="Ese correo ya está en uso.")
         person = PersonModel(**payload.dict())
         db.add(person)
         db.commit()
@@ -211,7 +211,7 @@ def get_person(person_id: int):
     with SessionLocal() as db:
         person = db.get(PersonModel, person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         return person
 
 
@@ -220,13 +220,13 @@ def update_person(person_id: int, payload: PersonCreate):
     with SessionLocal() as db:
         person = db.get(PersonModel, person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         if payload.email:
             existing = (
                 db.query(PersonModel).filter(func.lower(PersonModel.email) == payload.email.lower()).first()
             )
             if existing and existing.id != person_id:
-                raise HTTPException(status_code=400, detail="Email already in use")
+                raise HTTPException(status_code=400, detail="Ese correo ya está en uso.")
         for key, value in payload.dict().items():
             setattr(person, key, value)
         db.commit()
@@ -239,7 +239,7 @@ def delete_person(person_id: int):
     with SessionLocal() as db:
         person = db.get(PersonModel, person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         membership = db.get(MembershipModel, person_id)
         attendance = db.query(AttendanceModel).filter_by(person_id=person_id).first()
         followups = db.query(VisitorFollowupModel).filter_by(responsable_person_id=person_id).first()
@@ -247,7 +247,7 @@ def delete_person(person_id: int):
         if membership or attendance or followups or discipleship_records:
             raise HTTPException(
                 status_code=400,
-                detail="Person has related records. Set status to inactive instead.",
+                detail="Esa persona tiene registros asociados. Márcala como inactiva en lugar de eliminarla.",
             )
         db.delete(person)
         db.commit()
@@ -269,7 +269,7 @@ def create_discipleship_course(payload: DiscipleshipCourseCreate):
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Course already exists")
+            raise HTTPException(status_code=400, detail="Ya existe un curso con ese nombre.")
         course = DiscipleshipCourseModel(**payload.dict())
         db.add(course)
         db.commit()
@@ -282,7 +282,7 @@ def get_discipleship_course(course_id: int):
     with SessionLocal() as db:
         course = db.get(DiscipleshipCourseModel, course_id)
         if not course:
-            raise HTTPException(status_code=404, detail="Course not found")
+            raise HTTPException(status_code=404, detail="Ese curso no existe.")
         return course
 
 
@@ -291,14 +291,14 @@ def update_discipleship_course(course_id: int, payload: DiscipleshipCourseCreate
     with SessionLocal() as db:
         course = db.get(DiscipleshipCourseModel, course_id)
         if not course:
-            raise HTTPException(status_code=404, detail="Course not found")
+            raise HTTPException(status_code=404, detail="Ese curso no existe.")
         existing = (
             db.query(DiscipleshipCourseModel)
             .filter(func.lower(DiscipleshipCourseModel.name) == payload.name.lower())
             .first()
         )
         if existing and existing.id != course_id:
-            raise HTTPException(status_code=400, detail="Course already exists")
+            raise HTTPException(status_code=400, detail="Ya existe un curso con ese nombre.")
         for key, value in payload.dict().items():
             setattr(course, key, value)
         db.commit()
@@ -311,10 +311,12 @@ def delete_discipleship_course(course_id: int):
     with SessionLocal() as db:
         course = db.get(DiscipleshipCourseModel, course_id)
         if not course:
-            raise HTTPException(status_code=404, detail="Course not found")
+            raise HTTPException(status_code=404, detail="Ese curso no existe.")
         record = db.query(PersonDiscipleshipModel).filter_by(course_id=course_id).first()
         if record:
-            raise HTTPException(status_code=400, detail="Course has person records")
+            raise HTTPException(
+                status_code=400, detail="Ese curso tiene personas registradas; quítalas primero."
+            )
         db.delete(course)
         db.commit()
         return {"deleted": True, "id": course_id}
@@ -336,19 +338,19 @@ def create_discipleship_record(payload: PersonDiscipleshipCreate):
     with SessionLocal() as db:
         person = db.get(PersonModel, payload.person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         course = db.get(DiscipleshipCourseModel, payload.course_id)
         if not course:
-            raise HTTPException(status_code=404, detail="Course not found")
+            raise HTTPException(status_code=404, detail="Ese curso no existe.")
         existing = (
             db.query(PersonDiscipleshipModel)
             .filter_by(person_id=payload.person_id, course_id=payload.course_id)
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Person already has this course record")
+            raise HTTPException(status_code=400, detail="Esa persona ya tiene registrado este curso.")
         if payload.status and payload.status not in DISCIPLESHIP_STATES:
-            raise HTTPException(status_code=400, detail="Invalid discipleship status")
+            raise HTTPException(status_code=400, detail="Estado de discipulado no válido.")
         record = PersonDiscipleshipModel(**payload.dict())
         db.add(record)
         db.commit()
@@ -361,7 +363,7 @@ def get_discipleship_record(record_id: int):
     with SessionLocal() as db:
         record = db.get(PersonDiscipleshipModel, record_id)
         if not record:
-            raise HTTPException(status_code=404, detail="Discipleship record not found")
+            raise HTTPException(status_code=404, detail="Ese registro de discipulado no existe.")
         return record
 
 
@@ -370,22 +372,22 @@ def update_discipleship_record(record_id: int, payload: PersonDiscipleshipCreate
     with SessionLocal() as db:
         record = db.get(PersonDiscipleshipModel, record_id)
         if not record:
-            raise HTTPException(status_code=404, detail="Discipleship record not found")
+            raise HTTPException(status_code=404, detail="Ese registro de discipulado no existe.")
         person = db.get(PersonModel, payload.person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         course = db.get(DiscipleshipCourseModel, payload.course_id)
         if not course:
-            raise HTTPException(status_code=404, detail="Course not found")
+            raise HTTPException(status_code=404, detail="Ese curso no existe.")
         existing = (
             db.query(PersonDiscipleshipModel)
             .filter_by(person_id=payload.person_id, course_id=payload.course_id)
             .first()
         )
         if existing and existing.id != record_id:
-            raise HTTPException(status_code=400, detail="Person already has this course record")
+            raise HTTPException(status_code=400, detail="Esa persona ya tiene registrado este curso.")
         if payload.status and payload.status not in DISCIPLESHIP_STATES:
-            raise HTTPException(status_code=400, detail="Invalid discipleship status")
+            raise HTTPException(status_code=400, detail="Estado de discipulado no válido.")
         for key, value in payload.dict().items():
             setattr(record, key, value)
         db.commit()
@@ -398,7 +400,7 @@ def delete_discipleship_record(record_id: int):
     with SessionLocal() as db:
         record = db.get(PersonDiscipleshipModel, record_id)
         if not record:
-            raise HTTPException(status_code=404, detail="Discipleship record not found")
+            raise HTTPException(status_code=404, detail="Ese registro de discipulado no existe.")
         db.delete(record)
         db.commit()
         return {"deleted": True, "id": record_id}
@@ -409,7 +411,7 @@ def list_person_discipleship(person_id: int):
     with SessionLocal() as db:
         person = db.get(PersonModel, person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         return db.query(PersonDiscipleshipModel).filter_by(person_id=person_id).all()
 
 
@@ -424,7 +426,7 @@ def create_membership(payload: MembershipCreate):
     with SessionLocal() as db:
         person = db.get(PersonModel, payload.person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         membership = MembershipModel(**payload.dict())
         db.merge(membership)
         db.commit()
@@ -436,7 +438,7 @@ def get_membership(person_id: int):
     with SessionLocal() as db:
         membership = db.get(MembershipModel, person_id)
         if not membership:
-            raise HTTPException(status_code=404, detail="Membership not found")
+            raise HTTPException(status_code=404, detail="Esa membresía no existe.")
         return membership
 
 
@@ -445,10 +447,10 @@ def update_membership(person_id: int, payload: MembershipCreate):
     with SessionLocal() as db:
         membership = db.get(MembershipModel, person_id)
         if not membership:
-            raise HTTPException(status_code=404, detail="Membership not found")
+            raise HTTPException(status_code=404, detail="Esa membresía no existe.")
         person = db.get(PersonModel, payload.person_id)
         if not person:
-            raise HTTPException(status_code=404, detail="Person not found")
+            raise HTTPException(status_code=404, detail="Esa persona no existe.")
         for key, value in payload.dict().items():
             setattr(membership, key, value)
         db.commit()
@@ -460,7 +462,7 @@ def delete_membership(person_id: int):
     with SessionLocal() as db:
         membership = db.get(MembershipModel, person_id)
         if not membership:
-            raise HTTPException(status_code=404, detail="Membership not found")
+            raise HTTPException(status_code=404, detail="Esa membresía no existe.")
         db.delete(membership)
         db.commit()
         return {"deleted": True, "person_id": person_id}
@@ -476,31 +478,31 @@ def list_attendance():
 def create_attendance(payload: AttendanceCreate):
     with SessionLocal() as db:
         if bool(payload.person_id) == bool(payload.visitor_id):
-            raise HTTPException(status_code=400, detail="Provide person_id or visitor_id, not both")
+            raise HTTPException(status_code=400, detail="Indica una persona o un visitante, no ambos.")
         if payload.person_id:
             person = db.get(PersonModel, payload.person_id)
             if not person:
-                raise HTTPException(status_code=404, detail="Person not found")
+                raise HTTPException(status_code=404, detail="Esa persona no existe.")
             existing = (
                 db.query(AttendanceModel)
                 .filter_by(event_id=payload.event_id, person_id=payload.person_id)
                 .first()
             )
             if existing:
-                raise HTTPException(status_code=400, detail="Attendance already recorded")
+                raise HTTPException(status_code=400, detail="La asistencia ya estaba registrada.")
         if payload.visitor_id:
             visitor = db.get(VisitorModel, payload.visitor_id)
             if not visitor:
-                raise HTTPException(status_code=404, detail="Visitor not found")
+                raise HTTPException(status_code=404, detail="Ese visitante no existe.")
             existing = (
                 db.query(AttendanceModel)
                 .filter_by(event_id=payload.event_id, visitor_id=payload.visitor_id)
                 .first()
             )
             if existing:
-                raise HTTPException(status_code=400, detail="Attendance already recorded")
+                raise HTTPException(status_code=400, detail="La asistencia ya estaba registrada.")
         if payload.estado and payload.estado not in ATTENDANCE_STATES:
-            raise HTTPException(status_code=400, detail="Invalid attendance status")
+            raise HTTPException(status_code=400, detail="Estado de asistencia no válido.")
         attendance = AttendanceModel(**payload.dict())
         db.add(attendance)
         db.commit()
@@ -513,7 +515,7 @@ def get_attendance(attendance_id: int):
     with SessionLocal() as db:
         attendance = db.get(AttendanceModel, attendance_id)
         if not attendance:
-            raise HTTPException(status_code=404, detail="Attendance not found")
+            raise HTTPException(status_code=404, detail="Ese registro de asistencia no existe.")
         return attendance
 
 
@@ -522,33 +524,33 @@ def update_attendance(attendance_id: int, payload: AttendanceCreate):
     with SessionLocal() as db:
         attendance = db.get(AttendanceModel, attendance_id)
         if not attendance:
-            raise HTTPException(status_code=404, detail="Attendance not found")
+            raise HTTPException(status_code=404, detail="Ese registro de asistencia no existe.")
         if bool(payload.person_id) == bool(payload.visitor_id):
-            raise HTTPException(status_code=400, detail="Provide person_id or visitor_id, not both")
+            raise HTTPException(status_code=400, detail="Indica una persona o un visitante, no ambos.")
         if payload.person_id:
             person = db.get(PersonModel, payload.person_id)
             if not person:
-                raise HTTPException(status_code=404, detail="Person not found")
+                raise HTTPException(status_code=404, detail="Esa persona no existe.")
             existing = (
                 db.query(AttendanceModel)
                 .filter_by(event_id=payload.event_id, person_id=payload.person_id)
                 .first()
             )
             if existing and existing.id != attendance_id:
-                raise HTTPException(status_code=400, detail="Attendance already recorded")
+                raise HTTPException(status_code=400, detail="La asistencia ya estaba registrada.")
         if payload.visitor_id:
             visitor = db.get(VisitorModel, payload.visitor_id)
             if not visitor:
-                raise HTTPException(status_code=404, detail="Visitor not found")
+                raise HTTPException(status_code=404, detail="Ese visitante no existe.")
             existing = (
                 db.query(AttendanceModel)
                 .filter_by(event_id=payload.event_id, visitor_id=payload.visitor_id)
                 .first()
             )
             if existing and existing.id != attendance_id:
-                raise HTTPException(status_code=400, detail="Attendance already recorded")
+                raise HTTPException(status_code=400, detail="La asistencia ya estaba registrada.")
         if payload.estado and payload.estado not in ATTENDANCE_STATES:
-            raise HTTPException(status_code=400, detail="Invalid attendance status")
+            raise HTTPException(status_code=400, detail="Estado de asistencia no válido.")
         for key, value in payload.dict().items():
             setattr(attendance, key, value)
         db.commit()
@@ -561,7 +563,7 @@ def delete_attendance(attendance_id: int):
     with SessionLocal() as db:
         attendance = db.get(AttendanceModel, attendance_id)
         if not attendance:
-            raise HTTPException(status_code=404, detail="Attendance not found")
+            raise HTTPException(status_code=404, detail="Ese registro de asistencia no existe.")
         db.delete(attendance)
         db.commit()
         return {"deleted": True, "id": attendance_id}
@@ -588,7 +590,7 @@ def get_visitor(visitor_id: int):
     with SessionLocal() as db:
         visitor = db.get(VisitorModel, visitor_id)
         if not visitor:
-            raise HTTPException(status_code=404, detail="Visitor not found")
+            raise HTTPException(status_code=404, detail="Ese visitante no existe.")
         return visitor
 
 
@@ -597,7 +599,7 @@ def update_visitor(visitor_id: int, payload: VisitorCreate):
     with SessionLocal() as db:
         visitor = db.get(VisitorModel, visitor_id)
         if not visitor:
-            raise HTTPException(status_code=404, detail="Visitor not found")
+            raise HTTPException(status_code=404, detail="Ese visitante no existe.")
         for key, value in payload.dict().items():
             setattr(visitor, key, value)
         db.commit()
@@ -610,10 +612,12 @@ def delete_visitor(visitor_id: int):
     with SessionLocal() as db:
         visitor = db.get(VisitorModel, visitor_id)
         if not visitor:
-            raise HTTPException(status_code=404, detail="Visitor not found")
+            raise HTTPException(status_code=404, detail="Ese visitante no existe.")
         followup = db.query(VisitorFollowupModel).filter_by(visitor_id=visitor_id).first()
         if followup:
-            raise HTTPException(status_code=400, detail="Visitor has follow-ups")
+            raise HTTPException(
+                status_code=400, detail="Ese visitante tiene seguimientos; elimínalos primero."
+            )
         db.delete(visitor)
         db.commit()
         return {"deleted": True, "id": visitor_id}
@@ -629,15 +633,15 @@ def list_visitor_followups():
 def create_visitor_followup(payload: VisitorFollowupCreate):
     with SessionLocal() as db:
         if not payload.fecha:
-            raise HTTPException(status_code=400, detail="Follow-up date is required")
+            raise HTTPException(status_code=400, detail="Indica la fecha del seguimiento.")
         if not payload.responsable_person_id:
-            raise HTTPException(status_code=400, detail="Responsible person is required")
+            raise HTTPException(status_code=400, detail="Indica la persona responsable.")
         visitor = db.get(VisitorModel, payload.visitor_id)
         if not visitor:
-            raise HTTPException(status_code=404, detail="Visitor not found")
+            raise HTTPException(status_code=404, detail="Ese visitante no existe.")
         responsable = db.get(PersonModel, payload.responsable_person_id)
         if not responsable:
-            raise HTTPException(status_code=404, detail="Responsible person not found")
+            raise HTTPException(status_code=404, detail="La persona responsable no existe.")
         followup = VisitorFollowupModel(**payload.dict())
         db.add(followup)
         db.commit()
@@ -650,7 +654,7 @@ def get_visitor_followup(followup_id: int):
     with SessionLocal() as db:
         followup = db.get(VisitorFollowupModel, followup_id)
         if not followup:
-            raise HTTPException(status_code=404, detail="Follow-up not found")
+            raise HTTPException(status_code=404, detail="Ese seguimiento no existe.")
         return followup
 
 
@@ -659,17 +663,17 @@ def update_visitor_followup(followup_id: int, payload: VisitorFollowupCreate):
     with SessionLocal() as db:
         followup = db.get(VisitorFollowupModel, followup_id)
         if not followup:
-            raise HTTPException(status_code=404, detail="Follow-up not found")
+            raise HTTPException(status_code=404, detail="Ese seguimiento no existe.")
         if not payload.fecha:
-            raise HTTPException(status_code=400, detail="Follow-up date is required")
+            raise HTTPException(status_code=400, detail="Indica la fecha del seguimiento.")
         if not payload.responsable_person_id:
-            raise HTTPException(status_code=400, detail="Responsible person is required")
+            raise HTTPException(status_code=400, detail="Indica la persona responsable.")
         visitor = db.get(VisitorModel, payload.visitor_id)
         if not visitor:
-            raise HTTPException(status_code=404, detail="Visitor not found")
+            raise HTTPException(status_code=404, detail="Ese visitante no existe.")
         responsable = db.get(PersonModel, payload.responsable_person_id)
         if not responsable:
-            raise HTTPException(status_code=404, detail="Responsible person not found")
+            raise HTTPException(status_code=404, detail="La persona responsable no existe.")
         for key, value in payload.dict().items():
             setattr(followup, key, value)
         db.commit()
@@ -682,7 +686,7 @@ def delete_visitor_followup(followup_id: int):
     with SessionLocal() as db:
         followup = db.get(VisitorFollowupModel, followup_id)
         if not followup:
-            raise HTTPException(status_code=404, detail="Follow-up not found")
+            raise HTTPException(status_code=404, detail="Ese seguimiento no existe.")
         db.delete(followup)
         db.commit()
         return {"deleted": True, "id": followup_id}

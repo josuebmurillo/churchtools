@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -189,6 +190,9 @@ class DemoDataManager:
             deleted[resource.name] = count
 
         return deleted
+
+    def _seed_setlists(self, worship_events: list[dict[str, Any]], today: datetime) -> dict[str, int]:
+        return _seed_setlists_impl(self, worship_events, today)
 
     def seed_demo_data(self) -> dict[str, int]:
         stats: dict[str, int] = {}
@@ -431,66 +435,91 @@ class DemoDataManager:
         events: list[dict[str, Any]] = []
         event_schedules = 0
         event_assignments = 0
+        # Eventos de 4 semanas atrás a 6 semanas adelante, para que haya historial y agenda.
+        # Cultos: domingo 10:00 y miércoles 19:00. Actividades de ministerio: viernes y sábado.
         now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-        for i in range(36):
-            event_date = now + timedelta(days=2 * i)
-            is_worship = i % 3 != 0
-            ministry = self.random.choice(ministries)
-            event = self._request(
-                "POST",
-                "/events/events",
-                payload={
-                    "name": (
-                        f"Culto General {i + 1}" if is_worship else f"Actividad Ministerio {ministry['name']} {i + 1}"
-                    ),
-                    "date": event_date.strftime("%Y-%m-%dT%H:%M:00"),
-                    "ministry_id": ministry["id"],
-                    "schedule": "Servicio principal",
-                    "is_worship": is_worship,
-                },
-                expected={200, 201},
-            )
-            events.append(event)
-
-            start = event_date.replace(hour=18)
-            end = start + timedelta(hours=2)
-            self._request(
-                "POST",
-                "/events/event-schedules",
-                payload={
-                    "event_id": event["id"],
-                    "inicio": start.strftime("%Y-%m-%dT%H:%M"),
-                    "fin": end.strftime("%Y-%m-%dT%H:%M"),
-                    "tipo": "servicio" if is_worship else "reunion",
-                    "observacion": "Generado para entorno demo",
-                    "encargado_person_id": self.random.choice(people)["id"],
-                },
-                expected={200, 201},
-            )
-            event_schedules += 1
-
-            for _ in range(2):
-                team = self.random.choice(teams)
-                self._request(
+        today = now.replace(hour=0)
+        week_start = today - timedelta(days=(today.weekday() + 1) % 7) - timedelta(weeks=4)  # domingo
+        slots = [
+            (0, 10, True, "Culto dominical"),
+            (3, 19, True, "Culto de oración"),
+            (5, 19, False, "Reunión de ministerio"),
+            (6, 16, False, "Actividad de ministerio"),
+        ]
+        worship_timeline = [
+            (0, 15, "Bienvenida"),
+            (15, 45, "Alabanza y Adoración"),
+            (60, 10, "Ofrenda"),
+            (70, 45, "Predicación"),
+            (115, 5, "Cierre"),
+        ]
+        for week in range(10):
+            for offset_days, hour, is_worship, label in slots:
+                if len(events) >= 36:
+                    break
+                event_date = week_start + timedelta(weeks=week, days=offset_days, hours=hour)
+                ministry = self.random.choice(ministries)
+                event = self._request(
                     "POST",
-                    "/events/event-assignments",
+                    "/events/events",
                     payload={
-                        "event_id": event["id"],
-                        "team_id": team["id"],
-                        "responsable_person_id": self.random.choice(people)["id"],
+                        "name": label if is_worship else f"{label}: {ministry['name']}",
+                        "date": event_date.strftime("%Y-%m-%dT%H:%M:00"),
+                        "ministry_id": ministry["id"],
+                        "schedule": "Servicio principal" if is_worship else "Reunión",
+                        "is_worship": is_worship,
+                        # Los cultos son para todos; las reuniones y actividades, para su ministerio
+                        # (así "Mi agenda" muestra a cada voluntario solo lo suyo).
+                        "audience": "general" if is_worship else "ministry",
                     },
                     expected={200, 201},
                 )
-                event_assignments += 1
+                events.append(event)
+
+                # Un cronograma de "Alabanza y Adoración" hace que música cree el setlist del culto.
+                timeline = worship_timeline if is_worship else [(0, 90, "reunion")]
+                for start_min, length_min, tipo in timeline:
+                    start = event_date + timedelta(minutes=start_min)
+                    self._request(
+                        "POST",
+                        "/events/event-schedules",
+                        payload={
+                            "event_id": event["id"],
+                            "inicio": start.strftime("%Y-%m-%dT%H:%M"),
+                            "fin": (start + timedelta(minutes=length_min)).strftime("%Y-%m-%dT%H:%M"),
+                            "tipo": tipo,
+                            "observacion": "Generado para entorno demo",
+                            "encargado_person_id": self.random.choice(people)["id"],
+                        },
+                        expected={200, 201},
+                    )
+                    event_schedules += 1
+
+                for _ in range(2):
+                    team = self.random.choice(teams)
+                    self._request(
+                        "POST",
+                        "/events/event-assignments",
+                        payload={
+                            "event_id": event["id"],
+                            "team_id": team["id"],
+                            "responsable_person_id": self.random.choice(people)["id"],
+                        },
+                        expected={200, 201},
+                    )
+                    event_assignments += 1
 
         stats["events"] = len(events)
         stats["event_schedules"] = event_schedules
         stats["event_assignments"] = event_assignments
 
         worship_events = [event for event in events if event.get("is_worship")]
+        past_worship_events = [event for event in worship_events if event["date"] <= today.strftime("%Y-%m-%dT%H:%M:%S")]
+
+        stats.update(self._seed_setlists(worship_events, today))
 
         attendance_rows = 0
-        for event in worship_events[:20]:
+        for event in past_worship_events:
             attendants = self.random.sample(people, k=28)
             for person in attendants:
                 self._request(
@@ -522,7 +551,7 @@ class DemoDataManager:
         for event in worship_events[:18]:
             event_dt = datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:%S") if event["date"].endswith(":00") else datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:00")
             for role in self.random.sample(volunteer_roles, k=3):
-                start = event_dt.replace(hour=17, minute=30)
+                start = event_dt - timedelta(minutes=60)  # servidores llegan 1 h antes
                 end = start + timedelta(hours=2)
                 shift = self._request(
                     "POST",
@@ -573,8 +602,8 @@ class DemoDataManager:
         reservations = 0
         for event in events[:30]:
             event_dt = datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:%S") if event["date"].endswith(":00") else datetime.strptime(event["date"], "%Y-%m-%dT%H:%M:00")
-            start = event_dt.replace(hour=18, minute=0)
-            end = start + timedelta(hours=2)
+            start = event_dt - timedelta(minutes=30)  # el espacio se reserva desde 30 min antes
+            end = event_dt + timedelta(hours=2)
             facility = facilities[event["id"] % len(facilities)]
             self._request(
                 "POST",
@@ -627,7 +656,7 @@ class DemoDataManager:
                     "content": "Recordatorio de actividades y puntos de oracion de la semana.",
                     "audience": self.random.choice(audiences),
                     "ministry_id": self.random.choice(ministries)["id"],
-                    "published_at": (now + timedelta(days=i)).strftime("%Y-%m-%dT%H:%M:%S"),
+                    "published_at": (now - timedelta(days=2 * i)).strftime("%Y-%m-%dT%H:%M:%S"),
                 },
                 expected={200, 201},
             )
@@ -642,7 +671,7 @@ class DemoDataManager:
                     "content": "Actualizacion importante para la coordinacion de equipos.",
                     "audience": self.random.choice(audiences),
                     "team_id": self.random.choice(teams)["id"],
-                    "sent_at": (now + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M:%S"),
+                    "sent_at": (now - timedelta(hours=7 * i)).strftime("%Y-%m-%dT%H:%M:%S"),
                 },
                 expected={200, 201},
             )
@@ -663,7 +692,7 @@ class DemoDataManager:
                 payload={
                     "solicitante_person_id": solicitante["id"],
                     "consejero_person_id": consejero["id"],
-                    "fecha": (now + timedelta(days=i)).strftime("%Y-%m-%dT%H:%M:%S"),
+                    "fecha": (now - timedelta(days=30) + timedelta(days=2 * i)).strftime("%Y-%m-%dT%H:%M:%S"),
                     "motivo": self.random.choice([
                         "Acompanamiento espiritual", "Orientacion familiar", "Seguimiento personal", "Apoyo emocional"
                     ]),
@@ -677,7 +706,7 @@ class DemoDataManager:
 
         attendance_snapshots = 0
         participation_snapshots = 0
-        for event in worship_events[:10]:
+        for event in past_worship_events:
             day = event["date"].split("T", 1)[0]
             total_visitantes = self.random.randint(20, 70)
             total_servidores = self.random.randint(35, 95)
@@ -716,6 +745,50 @@ class DemoDataManager:
         return stats
 
 
+def _pick_setlist_songs(rng: random.Random, songs: list[dict[str, Any]], size: int) -> list[dict[str, Any]]:
+    """Mezcla realista: mayoría de canciones activas, alguna en implementación y, a veces, un clásico."""
+    by_status: dict[str, list[dict[str, Any]]] = {}
+    for song in songs:
+        by_status.setdefault(song.get("status") or "", []).append(song)
+    plan = ["activa"] * (size - 2) + ["en_implementacion", "legado"]
+    picked: list[dict[str, Any]] = []
+    for status in plan:
+        pool = [s for s in by_status.get(status) or by_status.get("activa") or songs if s not in picked]
+        if pool:
+            picked.append(rng.choice(pool))
+    return picked
+
+
+def _seed_setlists_impl(manager: "DemoDataManager", worship_events: list[dict[str, Any]], today: datetime) -> dict[str, int]:
+    songs = manager._request("GET", "/music/songs", expected={200}) or []
+    if not songs:
+        return {"setlist_songs": 0}
+    repertoires = manager._request("GET", "/music/repertoires", expected={200}) or []
+    by_event = {rep["event_id"]: rep["id"] for rep in repertoires}
+    keys = ["C", "D", "E", "F", "G", "A", "Bb"]
+    horizon = (today + timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%S")
+    added = 0
+    for event in worship_events:
+        repertoire_id = by_event.get(event["id"])
+        # Cultos pasados y de las próximas 2 semanas con setlist; los demás quedan vacíos para armarlos.
+        if repertoire_id is None or event["date"] > horizon:
+            continue
+        for song in _pick_setlist_songs(manager.random, songs, manager.random.randint(4, 6)):
+            override = manager.random.random() < 0.25
+            manager._request(
+                "POST",
+                "/music/repertoire-songs",
+                payload={
+                    "repertoire_id": repertoire_id,
+                    "song_id": song["id"],
+                    "tonalidad_override": manager.random.choice(keys) if override else None,
+                },
+                expected={200, 201, 400},
+            )
+            added += 1
+    return {"setlists": len(by_event), "setlist_songs": added}
+
+
 def _print_counts(title: str, counts: dict[str, int]) -> None:
     print(f"\n{title}")
     print("-" * len(title))
@@ -734,7 +807,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--base-url", default=BASE_URL, help="URL base de la API (default: http://localhost:8000/api)")
     parser.add_argument("--auth-url", default=AUTH_URL, help="URL del módulo de seguridad (default: http://localhost:8000/api/security)")
     parser.add_argument("--identifier", default=DEFAULT_IDENTIFIER, help="Login identifier")
-    parser.add_argument("--password", default=DEFAULT_PASSWORD, help="Login password")
+    parser.add_argument(
+        "--password",
+        default=os.environ.get("CHURCH_PASSWORD", DEFAULT_PASSWORD),
+        help="Contraseña (default: variable de entorno CHURCH_PASSWORD)",
+    )
     parser.add_argument("--yes", action="store_true", help="Skip destructive operation confirmation")
     return parser.parse_args()
 

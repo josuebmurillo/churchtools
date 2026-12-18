@@ -16,4 +16,6 @@ ignore = ["B008", "UP045"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Permite `pytest` (no solo `python -m pytest`) desde backend/.
+pythonpath = ["."]
 addopts = "-p no:warnings"

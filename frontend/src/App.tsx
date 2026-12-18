@@ -1,17 +1,28 @@
-import React, { useEffect, useState, Suspense } from 'react'
+import React, { useCallback, useEffect, useState, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import './App.css'
 import AdminApp from './pages/AdminApp'
 import LoginPage from './pages/LoginPage'
 import { withQueryClientProvider } from './utils/withQueryClientProvider'
-import { clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from './services/api'
+import SessionExpiredDialog from './components/SessionExpiredDialog'
+import { SESSION_EXPIRED_EVENT, resetSessionExpired, startSessionKeeper } from './services/session'
+import {
+  canUseBuild,
+  clearAuthToken,
+  clearAuthUser,
+  fetchCurrentUser,
+  getAllowedVariants,
+  getAuthUser,
+  setAuthUser,
+  type BuildVariant,
+} from './services/api'
+import VolunteerApp from './pages/VolunteerApp'
 const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
-const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as AppVariant
+const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as BuildVariant
 
-const MusicAppWithProvider = withQueryClientProvider((props: any) => (
+const MusicAppWithProvider = withQueryClientProvider((props: { onLogout: () => void }) => (
   <Suspense fallback={<div className="loading">Cargando módulo de música…</div>}>
-    {/* eslint-disable-next-line react/jsx-props-no-spreading */}
     <LazyMusicApp {...props} />
   </Suspense>
 ))
@@ -20,25 +31,36 @@ const App = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return localStorage.getItem('auth') === 'true'
   })
-  const [isCheckingAccess, setIsCheckingAccess] = useState(false)
+  // Arranca en "validando" si hay sesión guardada; así el efecto no cambia el estado al iniciar.
+  const [isCheckingAccess, setIsCheckingAccess] = useState(() => localStorage.getItem('auth') === 'true')
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  // Al entrar o salir se olvida cualquier "sesión vencida" anterior: un token viejo guardado (de ayer)
+  // da 401 al abrir la app y no debe mostrar el aviso después de iniciar sesión de nuevo.
+  const clearExpiredNotice = useCallback(() => {
+    setSessionExpired(false)
+    resetSessionExpired()
+  }, [])
 
   const handleLogin = () => {
+    clearExpiredNotice()
     localStorage.setItem('auth', 'true')
+    setIsCheckingAccess(true)
     setIsAuthenticated(true)
   }
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
+    clearExpiredNotice()
     localStorage.removeItem('auth')
     localStorage.removeItem('appVariant')
     clearAuthToken()
     clearAuthUser()
     setIsAuthenticated(false)
-  }
+  }, [clearExpiredNotice])
 
   useEffect(() => {
     if (!isAuthenticated) return
     let isMounted = true
-    setIsCheckingAccess(true)
     fetchCurrentUser()
       .then((user) => {
         if (!isMounted) return
@@ -48,7 +70,7 @@ const App = () => {
           handleLogout()
           return
         }
-        if (!allowedVariants.includes(APP_VARIANT)) {
+        if (!canUseBuild(allowedVariants, APP_VARIANT)) {
           handleLogout()
         }
       })
@@ -61,6 +83,17 @@ const App = () => {
       })
     return () => {
       isMounted = false
+    }
+  }, [isAuthenticated, handleLogout])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    const onExpired = () => setSessionExpired(true)
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired)
+    const stopKeeper = startSessionKeeper()
+    return () => {
+      window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
+      stopKeeper()
     }
   }, [isAuthenticated])
 
@@ -77,7 +110,14 @@ const App = () => {
       {APP_VARIANT === 'music' ? (
         <MusicAppWithProvider onLogout={handleLogout} />
       ) : (
-        <AdminApp onLogout={handleLogout} />
+        getAllowedVariants(getAuthUser()?.roles ?? []).includes('admin') ? (
+          <AdminApp onLogout={handleLogout} />
+        ) : (
+          <VolunteerApp onLogout={handleLogout} />
+        )
+      )}
+      {sessionExpired && (
+        <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={handleLogout} />
       )}
     </ErrorBoundary>
   )

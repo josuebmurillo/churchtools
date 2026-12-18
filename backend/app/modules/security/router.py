@@ -1,4 +1,7 @@
+import hashlib
 import os
+import re
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -96,6 +99,23 @@ class UserPermissionModel(Base):
     permission_id = Column(Integer, nullable=False)
 
 
+class InvitationModel(Base):
+    """Invitación de un solo uso para crear una cuenta. Solo se guarda el hash del código."""
+
+    __tablename__ = "invitations"
+    id = Column(Integer, primary_key=True, index=True)
+    code_hash = Column(String, nullable=False, unique=True, index=True)
+    email = Column(String, nullable=True)
+    role_ids = Column(String, nullable=False, default="")
+    permission_ids = Column(String, nullable=False, default="")
+    created_by_user_id = Column(Integer, nullable=True)
+    created_at = Column(String, nullable=False)
+    expires_at = Column(String, nullable=False)
+    used_at = Column(String, nullable=True)
+    used_by_user_id = Column(Integer, nullable=True)
+    revoked = Column(Boolean, nullable=False, default=False)
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
@@ -171,7 +191,7 @@ def hash_password(password: str) -> str:
 
 def validate_password(password: str) -> None:
     if len(password) < 6:
-        raise HTTPException(status_code=400, detail="Password too short")
+        raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 6 caracteres.")
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -194,13 +214,18 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserModel:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id = payload.get("sub")
         if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
+            raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.")
     except JWTError as exc:
-        raise HTTPException(status_code=401, detail="Invalid token") from exc
+        raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.") from exc
     with SessionLocal() as db:
         user = db.get(UserModel, int(user_id))
         if not user:
-            raise HTTPException(status_code=401, detail="User not found")
+            raise HTTPException(status_code=401, detail="Esa cuenta no existe.")
+        if not user.active:
+            # Una cuenta desactivada deja de funcionar ya, no cuando vence su token.
+            raise HTTPException(
+                status_code=401, detail="Tu cuenta está desactivada. Habla con un administrador."
+            )
         return user
 
 
@@ -218,7 +243,7 @@ def is_admin_user(db, user_id: int) -> bool:
 def get_admin_user(current_user: UserModel = Depends(get_current_user)) -> UserModel:
     with SessionLocal() as db:
         if not is_admin_user(db, current_user.id):
-            raise HTTPException(status_code=403, detail="Admin role required")
+            raise HTTPException(status_code=403, detail="Solo un administrador puede hacer esto.")
     return current_user
 
 
@@ -250,7 +275,7 @@ def validate_role_ids(db, role_ids: list[int]) -> list[int]:
     found_ids = {role.id for role in roles}
     missing_role_ids = [role_id for role_id in unique_role_ids if role_id not in found_ids]
     if missing_role_ids:
-        raise HTTPException(status_code=404, detail="One or more roles were not found")
+        raise HTTPException(status_code=404, detail="Uno o más roles no existen.")
     return unique_role_ids
 
 
@@ -271,7 +296,7 @@ def validate_permission_ids(db, permission_ids: list[int]) -> list[int]:
         permission_id for permission_id in unique_permission_ids if permission_id not in found_ids
     ]
     if missing_permission_ids:
-        raise HTTPException(status_code=404, detail="One or more permissions were not found")
+        raise HTTPException(status_code=404, detail="Uno o más permisos no existen.")
     return unique_permission_ids
 
 
@@ -405,7 +430,7 @@ def list_users(current_user: UserModel = Depends(get_admin_user)):
 def create_user(payload: UserCreate, current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
         if get_user_by_username(db, payload.username) or get_user_by_email(db, payload.email):
-            raise HTTPException(status_code=400, detail="User already exists")
+            raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese usuario o correo.")
         validate_password(payload.password)
         validate_role_ids(db, payload.role_ids)
         validate_permission_ids(db, payload.permission_ids)
@@ -430,7 +455,7 @@ def get_user(user_id: int, current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
         user = db.get(UserModel, user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="User not found")
+            raise HTTPException(status_code=404, detail="Esa cuenta no existe.")
         return build_user_public(db, user)
 
 
@@ -439,19 +464,19 @@ def update_user(user_id: int, payload: UserUpdate, current_user: UserModel = Dep
     with SessionLocal() as db:
         user = db.get(UserModel, user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="User not found")
+            raise HTTPException(status_code=404, detail="Esa cuenta no existe.")
         validate_role_ids(db, payload.role_ids)
         validate_permission_ids(db, payload.permission_ids)
         existing_username = (
             db.query(UserModel).filter(func.lower(UserModel.username) == payload.username.lower()).first()
         )
         if existing_username and existing_username.id != user_id:
-            raise HTTPException(status_code=400, detail="Username already exists")
+            raise HTTPException(status_code=400, detail="Ese nombre de usuario ya existe.")
         existing_email = (
             db.query(UserModel).filter(func.lower(UserModel.email) == payload.email.lower()).first()
         )
         if existing_email and existing_email.id != user_id:
-            raise HTTPException(status_code=400, detail="Email already exists")
+            raise HTTPException(status_code=400, detail="Ese correo ya está en uso.")
         if payload.password:
             validate_password(payload.password)
             user.password_hash = hash_password(payload.password)
@@ -471,7 +496,7 @@ def delete_user(user_id: int, current_user: UserModel = Depends(get_admin_user))
     with SessionLocal() as db:
         user = db.get(UserModel, user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="User not found")
+            raise HTTPException(status_code=404, detail="Esa cuenta no existe.")
         db.delete(user)
         db.commit()
         return {"deleted": True, "id": user_id}
@@ -498,7 +523,7 @@ def get_role(role_id: int, current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
         role = db.get(RoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         return role
 
 
@@ -507,7 +532,7 @@ def update_role(role_id: int, payload: RoleCreate, current_user: UserModel = Dep
     with SessionLocal() as db:
         role = db.get(RoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         for key, value in payload.dict().items():
             setattr(role, key, value)
         db.commit()
@@ -520,7 +545,7 @@ def delete_role(role_id: int, current_user: UserModel = Depends(get_admin_user))
     with SessionLocal() as db:
         role = db.get(RoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         db.delete(role)
         db.commit()
         return {"deleted": True, "id": role_id}
@@ -537,7 +562,7 @@ def list_role_permissions(role_id: int, current_user: UserModel = Depends(get_ad
     with SessionLocal() as db:
         role = db.get(RoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         return get_role_permissions(db, role_id)
 
 
@@ -556,7 +581,7 @@ def get_permission(permission_id: int, current_user: UserModel = Depends(get_adm
     with SessionLocal() as db:
         permission = db.get(PermissionModel, permission_id)
         if not permission:
-            raise HTTPException(status_code=404, detail="Permission not found")
+            raise HTTPException(status_code=404, detail="Ese permiso no existe.")
         return permission
 
 
@@ -567,7 +592,7 @@ def update_permission(
     with SessionLocal() as db:
         permission = db.get(PermissionModel, permission_id)
         if not permission:
-            raise HTTPException(status_code=404, detail="Permission not found")
+            raise HTTPException(status_code=404, detail="Ese permiso no existe.")
         for key, value in payload.dict().items():
             setattr(permission, key, value)
         db.commit()
@@ -580,7 +605,7 @@ def delete_permission(permission_id: int, current_user: UserModel = Depends(get_
     with SessionLocal() as db:
         permission = db.get(PermissionModel, permission_id)
         if not permission:
-            raise HTTPException(status_code=404, detail="Permission not found")
+            raise HTTPException(status_code=404, detail="Ese permiso no existe.")
         db.delete(permission)
         db.commit()
         return {"deleted": True, "id": permission_id}
@@ -592,7 +617,7 @@ def add_user_role(user_id: int, role_id: int, current_user: UserModel = Depends(
         user = db.get(UserModel, user_id)
         role = db.get(RoleModel, role_id)
         if not user or not role:
-            raise HTTPException(status_code=404, detail="User or role not found")
+            raise HTTPException(status_code=404, detail="La cuenta o el rol no existen.")
         existing = db.query(UserRoleModel).filter_by(user_id=user_id, role_id=role_id).first()
         if existing:
             return {"added": True, "user_id": user_id, "role_id": role_id}
@@ -618,7 +643,7 @@ def add_role_permission(role_id: int, permission_id: int, current_user: UserMode
         role = db.get(RoleModel, role_id)
         permission = db.get(PermissionModel, permission_id)
         if not role or not permission:
-            raise HTTPException(status_code=404, detail="Role or permission not found")
+            raise HTTPException(status_code=404, detail="El rol o el permiso no existen.")
         existing = (
             db.query(RolePermissionModel).filter_by(role_id=role_id, permission_id=permission_id).first()
         )
@@ -642,22 +667,212 @@ def remove_role_permission(
         return {"deleted": True, "role_id": role_id, "permission_id": permission_id}
 
 
-@router.post("/auth/register", response_model=UserPublic)
-def register(payload: UserCreate):
+# --- Invitaciones -------------------------------------------------------------------------------
+# Las cuentas se crean de dos formas: un admin las crea (POST /users) o un admin envía una
+# invitación de un solo uso y la persona crea su cuenta con ese código. El registro libre solo
+# existe para la primera cuenta de una instalación nueva, que queda como administradora.
+
+INVITATION_DEFAULT_DAYS = 7
+INVITATION_MAX_DAYS = 30
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def _now() -> datetime:
+    return datetime.utcnow()
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.strip().encode()).hexdigest()
+
+
+def _id_list(raw: str) -> list[int]:
+    return [int(item) for item in raw.split(",") if item.strip().isdigit()]
+
+
+def invitation_status(invitation: InvitationModel) -> str:
+    if invitation.revoked:
+        return "revocada"
+    if invitation.used_at:
+        return "usada"
+    if invitation.expires_at < _now().isoformat():
+        return "vencida"
+    return "pendiente"
+
+
+def build_invitation_public(db, invitation: InvitationModel) -> dict:
+    role_ids = _id_list(invitation.role_ids)
+    permission_ids = _id_list(invitation.permission_ids)
+    roles = db.query(RoleModel).filter(RoleModel.id.in_(role_ids)).all() if role_ids else []
+    permissions = (
+        db.query(PermissionModel).filter(PermissionModel.id.in_(permission_ids)).all()
+        if permission_ids
+        else []
+    )
+    used_by = db.get(UserModel, invitation.used_by_user_id) if invitation.used_by_user_id else None
+    return {
+        "id": invitation.id,
+        "email": invitation.email,
+        "roles": [{"id": role.id, "name": role.name} for role in roles],
+        "permissions": [{"id": permission.id, "name": permission.name} for permission in permissions],
+        "created_at": invitation.created_at,
+        "expires_at": invitation.expires_at,
+        "used_at": invitation.used_at,
+        "used_by": used_by.username if used_by else None,
+        "status": invitation_status(invitation),
+    }
+
+
+class InvitationCreate(BaseModel):
+    email: Optional[str] = None
+    role_ids: list[int] = Field(default_factory=list)
+    permission_ids: list[int] = Field(default_factory=list)
+    expires_in_days: int = INVITATION_DEFAULT_DAYS
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    email: str
+    password: str
+    person_id: Optional[int] = None
+    invitation_code: Optional[str] = None
+
+
+def find_usable_invitation(db, code: Optional[str]) -> InvitationModel:
+    if not code or not code.strip():
+        raise HTTPException(status_code=403, detail="Se necesita una invitación para crear una cuenta")
+    invitation = db.query(InvitationModel).filter(InvitationModel.code_hash == _hash_code(code)).first()
+    if not invitation:
+        raise HTTPException(status_code=404, detail="La invitación no existe")
+    status = invitation_status(invitation)
+    if status != "pendiente":
+        raise HTTPException(status_code=410, detail=f"La invitación ya no es válida ({status})")
+    return invitation
+
+
+def has_any_user(db) -> bool:
+    return db.query(UserModel.id).first() is not None
+
+
+@router.post("/invitations")
+def create_invitation(payload: InvitationCreate, current_user: UserModel = Depends(get_admin_user)):
+    days = max(1, min(payload.expires_in_days, INVITATION_MAX_DAYS))
+    email = (payload.email or "").strip().lower() or None
     with SessionLocal() as db:
-        if get_user_by_username(db, payload.username) or get_user_by_email(db, payload.email):
-            raise HTTPException(status_code=400, detail="User already exists")
+        if email and get_user_by_email(db, email):
+            raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese correo")
+        validate_role_ids(db, payload.role_ids)
+        validate_permission_ids(db, payload.permission_ids)
+        code = secrets.token_urlsafe(18)
+        now = _now()
+        invitation = InvitationModel(
+            code_hash=_hash_code(code),
+            email=email,
+            role_ids=",".join(str(item) for item in sorted(set(payload.role_ids))),
+            permission_ids=",".join(str(item) for item in sorted(set(payload.permission_ids))),
+            created_by_user_id=current_user.id,
+            created_at=now.isoformat(timespec="seconds"),
+            expires_at=(now + timedelta(days=days)).isoformat(timespec="seconds"),
+            revoked=False,
+        )
+        db.add(invitation)
+        db.commit()
+        db.refresh(invitation)
+        # El código se devuelve una sola vez; en la base solo queda su hash.
+        return {**build_invitation_public(db, invitation), "code": code}
+
+
+@router.get("/invitations")
+def list_invitations(current_user: UserModel = Depends(get_admin_user)):
+    with SessionLocal() as db:
+        rows = db.query(InvitationModel).order_by(InvitationModel.id.desc()).all()
+        return [build_invitation_public(db, row) for row in rows]
+
+
+@router.delete("/invitations/{invitation_id}")
+def revoke_invitation(invitation_id: int, current_user: UserModel = Depends(get_admin_user)):
+    with SessionLocal() as db:
+        invitation = db.get(InvitationModel, invitation_id)
+        if not invitation:
+            raise HTTPException(status_code=404, detail="La invitación no existe")
+        if invitation.used_at:
+            raise HTTPException(
+                status_code=400, detail="La invitación ya se usó; desactiva la cuenta en su lugar"
+            )
+        invitation.revoked = True
+        db.commit()
+        return {"revoked": True, "id": invitation_id}
+
+
+@router.get("/auth/setup-status")
+def setup_status():
+    """Público: indica si la instalación todavía no tiene ninguna cuenta (primer arranque)."""
+    with SessionLocal() as db:
+        return {"needs_setup": not has_any_user(db)}
+
+
+@router.get("/auth/invitations/{code}")
+def check_invitation(code: str):
+    """Público: valida un código de invitación antes de mostrar el formulario de registro."""
+    with SessionLocal() as db:
+        invitation = find_usable_invitation(db, code)
+        public = build_invitation_public(db, invitation)
+        return {
+            "email": public["email"],
+            "roles": [role["name"] for role in public["roles"]],
+            "expires_at": public["expires_at"],
+        }
+
+
+@router.post("/auth/register", response_model=UserPublic)
+def register(payload: RegisterRequest):
+    with SessionLocal() as db:
+        first_account = not has_any_user(db)
+        invitation = None if first_account else find_usable_invitation(db, payload.invitation_code)
+        email = payload.email.strip()
+        if not EMAIL_PATTERN.match(email):
+            raise HTTPException(status_code=400, detail="Escribe un correo válido.")
+        if invitation and invitation.email and invitation.email != email.lower():
+            raise HTTPException(status_code=400, detail="Esta invitación es para otro correo")
+        if get_user_by_username(db, payload.username) or get_user_by_email(db, email):
+            raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese usuario o correo.")
         validate_password(payload.password)
         user = UserModel(
-            person_id=payload.person_id,
-            username=payload.username,
-            email=payload.email,
+            # El vínculo con una ficha de persona lo hace un administrador, nunca quien se registra.
+            person_id=None,
+            username=payload.username.strip(),
+            email=email,
             password_hash=hash_password(payload.password),
-            active=payload.active,
+            active=True,
         )
         db.add(user)
+        db.flush()  # id sin confirmar: si algo falla abajo, no queda una cuenta a medias
+        if first_account:
+            # Instalación nueva: la primera cuenta administra todo.
+            admin_roles = db.query(RoleModel).filter(func.lower(RoleModel.name).in_(["admin", "music"])).all()
+            all_permissions = db.query(PermissionModel).all()
+            sync_user_roles(db, user.id, [role.id for role in admin_roles])
+            sync_user_permissions(db, user.id, [permission.id for permission in all_permissions])
+        elif invitation:
+            sync_user_roles(db, user.id, _id_list(invitation.role_ids))
+            sync_user_permissions(db, user.id, _id_list(invitation.permission_ids))
+            # Marcar la invitación solo si sigue libre: dos registros a la vez con el mismo código no
+            # pueden crear dos cuentas.
+            claimed = (
+                db.query(InvitationModel)
+                .filter(
+                    InvitationModel.id == invitation.id,
+                    InvitationModel.used_at.is_(None),
+                    InvitationModel.revoked.is_(False),
+                )
+                .update(
+                    {"used_at": _now().isoformat(timespec="seconds"), "used_by_user_id": user.id},
+                    synchronize_session=False,
+                )
+            )
+            if claimed != 1:
+                db.rollback()
+                raise HTTPException(status_code=410, detail="La invitación ya no es válida (usada)")
         db.commit()
-        db.refresh(user)
         return build_user_public(db, user)
 
 
@@ -667,11 +882,22 @@ def login(payload: LoginRequest):
         identifier = payload.identifier.strip()
         user = get_user_by_username(db, identifier) or get_user_by_email(db, identifier)
         if not user or not verify_password(payload.password, user.password_hash):
-            raise HTTPException(status_code=401, detail="Invalid credentials")
+            raise HTTPException(
+                status_code=401, detail="Correo/usuario o contraseña incorrectos."
+            )
         if not user.active:
-            raise HTTPException(status_code=403, detail="User inactive")
+            raise HTTPException(
+                status_code=403, detail="Tu cuenta está desactivada. Habla con un administrador."
+            )
         token = create_access_token({"sub": str(user.id)})
         return Token(access_token=token)
+
+
+@router.post("/auth/refresh", response_model=Token)
+def refresh_token(current_user: UserModel = Depends(get_current_user)):
+    """Entrega un token nuevo a quien tiene uno vigente. El frontend lo pide mientras la persona usa
+    la app, así la sesión no se corta en medio de un ensayo. Un token vencido no se renueva."""
+    return Token(access_token=create_access_token({"sub": str(current_user.id)}))
 
 
 @router.get("/auth/me", response_model=UserPublic)
@@ -688,18 +914,18 @@ def permission_names_from_authorization(authorization: str) -> set[str]:
     """
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise HTTPException(status_code=401, detail="Authentication required")
+        raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id = payload.get("sub")
     except JWTError as exc:
-        raise HTTPException(status_code=401, detail="Authentication required") from exc
+        raise HTTPException(status_code=401, detail="Inicia sesión para continuar.") from exc
     if not user_id:
-        raise HTTPException(status_code=401, detail="Authentication required")
+        raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
     with SessionLocal() as db:
         user = db.get(UserModel, int(user_id))
-        if not user:
-            raise HTTPException(status_code=401, detail="Authentication required")
+        if not user or not user.active:
+            raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
         public = build_user_public(db, user)
     names: set[str] = set()
     for item in public.get("permissions", []):

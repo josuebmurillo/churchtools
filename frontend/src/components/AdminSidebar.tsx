@@ -10,15 +10,25 @@ type Section =
   | 'metricas'
   | 'mapa'
   | 'proveedores'
+  | 'agenda'
 
 type AdminSidebarProps = {
   activeSection: Section
   visibleSections?: Section[]
   setActiveSection: (section: Section) => void
   onLogout: () => void
+  title?: string
+  subtitle?: string
 }
 
-const AdminSidebar = ({ activeSection, visibleSections, setActiveSection, onLogout }: AdminSidebarProps) => {
+const AdminSidebar = ({
+  activeSection,
+  visibleSections,
+  setActiveSection,
+  onLogout,
+  title = 'Administración',
+  subtitle = 'Gestión integral',
+}: AdminSidebarProps) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   const handleSectionChange = (section: Section) => {
@@ -41,6 +51,7 @@ const AdminSidebar = ({ activeSection, visibleSections, setActiveSection, onLogo
     { key: 'metricas', label: 'Métricas' },
     { key: 'mapa', label: 'Mapa' },
     { key: 'proveedores', label: 'Proveedores' },
+    { key: 'agenda', label: 'Mi agenda' },
   ].filter((item) => !visibleSections || visibleSections.includes(item.key as Section))
 
   return (
@@ -49,8 +60,8 @@ const AdminSidebar = ({ activeSection, visibleSections, setActiveSection, onLogo
         <div className="brand">
           <div className="brand-badge">IC</div>
           <div>
-            <h1>Administración</h1>
-            <p>Gestión integral</p>
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
           </div>
         </div>
         <button

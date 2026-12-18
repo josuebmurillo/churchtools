@@ -14,12 +14,13 @@ Un backend FastAPI con un módulo por dominio, una base de datos PostgreSQL, un 
 ## Consecuencias
 
 - Menos infraestructura: cuatro contenedores (base, backend, dos frontends) en lugar de diecisiete.
-- Sin llamadas HTTP entre módulos ni gateway propio.
+- Sin llamadas HTTP entre módulos ni gateway propio. (Quedaban tres llamadas a los antiguos servicios `music`, `events` y `reports`; se reemplazaron por llamadas directas el 2026-12-17.)
 - La separación por módulo permite extraer un servicio más adelante si la carga o el equipo lo exigen.
 - La base sigue siendo compartida; la separación por esquema queda como siguiente paso.
 
 ## Pendientes de seguridad heredados
 
-- Los módulos `people`, `groups`, `comms`, `pdfs` y `multitracks` no exigen autenticación en la configuración actual. Deben revisarse antes de exponer la plataforma.
-- `POST /api/security/auth/register` es público.
+- ~~`people`, `groups` y `comms` sin autenticación~~: desde 2026-12-17 exigen sesión iniciada.
+- ~~`pdfs` y `multitracks` sin autenticación~~: desde 2026-12-17 exigen sesión; sus archivos se abren con URL firmada que vence (ver [permisos](../permisos.md)).
+- ~~Registro público~~: desde 2026-12-17 las cuentas se crean solo por invitación o las crea un admin; la primera cuenta de una instalación nueva queda como administradora.
 - El secreto JWT debe definirse siempre (Docker lo exige).

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import Panel from './Panel'
 import GenericTable from './GenericTable'
 import {
@@ -11,11 +11,26 @@ import {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
+  useInvitations,
+  useCreateInvitation,
+  useRevokeInvitation,
   type User,
   type Role,
   type Permission,
+  type Invitation,
+  type CreatedInvitation,
 } from '../services/users'
-import { getRoleVariant, MODULE_PERMISSION_OPTIONS, VIEW_OPTIONS, type AppVariant } from '../services/api'
+import {
+  CURRENT_APP_VARIANT,
+  buildUrl,
+  fetchJson,
+  getAppBaseUrl,
+  buildForVariant,
+  getRoleVariant,
+  MODULE_PERMISSION_OPTIONS,
+  VIEW_OPTIONS,
+  type AppVariant,
+} from '../services/api'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -23,15 +38,36 @@ type FormState = {
   username: string
   email: string
   password: string
+  personId: number | null
   active: boolean
   roleIds: number[]
   permissionIds: number[]
+}
+
+type PersonOption = { id: number; name: string; email?: string | null }
+
+/** Personas para vincular una cuenta con su ficha (ordenadas por nombre). */
+const usePersonOptions = (): PersonOption[] => {
+  const [people, setPeople] = useState<PersonOption[]>([])
+  useEffect(() => {
+    let alive = true
+    fetchJson<PersonOption[]>(buildUrl('people', '/people'))
+      .then((rows) => {
+        if (alive) setPeople([...rows].sort((a, b) => a.name.localeCompare(b.name, 'es')))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  return people
 }
 
 const emptyForm = (): FormState => ({
   username: '',
   email: '',
   password: '',
+  personId: null,
   active: true,
   roleIds: [],
   permissionIds: [],
@@ -45,6 +81,7 @@ type UserModalProps = {
   roles: Role[]
   permissions: Permission[]
   setForm: (f: FormState) => void
+  people: PersonOption[]
   error: string | null
   loading: boolean
   isEdit: boolean
@@ -55,25 +92,142 @@ type UserModalProps = {
 const variantLabelMap: Record<AppVariant, string> = {
   admin: 'Administración',
   music: 'Músicos',
+  volunteers: 'Voluntarios',
 }
 
 const roleLabel = (roleName: string) => {
   const variant = getRoleVariant(roleName)
   if (variant === 'admin') return 'Administración'
   if (variant === 'music') return 'Músicos'
+  if (variant === 'volunteers') return 'Voluntarios'
   return roleName
 }
 
-const UserModal = ({ title, form, roles, permissions, setForm, error, loading, isEdit, onSubmit, onClose }: UserModalProps) => {
+// ── Accesos (vistas y módulos), compartido por "Crear usuario" e "Invitar" ─────────
+
+type AccessPickerProps = {
+  roles: Role[]
+  permissions: Permission[]
+  roleIds: number[]
+  permissionIds: number[]
+  onChange: (roleIds: number[], permissionIds: number[]) => void
+}
+
+const AccessPicker = ({ roles, permissions, roleIds, permissionIds, onChange }: AccessPickerProps) => {
   const roleByVariant = VIEW_OPTIONS.reduce<Record<AppVariant, Role | null>>((acc, option) => {
     const matches = roles.filter((role) => getRoleVariant(role.name) === option.variant)
     const exact = matches.find((role) => role.name.trim().toLowerCase() === option.variant)
     acc[option.variant] = exact ?? matches[0] ?? null
     return acc
-  }, { admin: null, music: null })
+  }, { admin: null, music: null, volunteers: null })
 
   const permissionByName = new Map(permissions.map((permission) => [permission.name.toLowerCase(), permission]))
 
+  return (
+    <>
+      <div className="field">
+        <span>Vistas con acceso</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          {VIEW_OPTIONS.map((option) => {
+            const role = roleByVariant[option.variant]
+            if (!role) return null
+            const checked = roleIds.includes(role.id)
+            return (
+              <label
+                key={option.variant}
+                className="module-chip"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  cursor: 'pointer',
+                  background: checked ? 'rgba(34,197,94,.14)' : undefined,
+                  borderColor: checked ? '#86efac' : undefined,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => {
+                    const nextRoleIds = checked
+                      ? roleIds.filter((roleId) => roleId !== role.id)
+                      : [...roleIds, role.id]
+                    // Al activar una vista se marcan todos sus módulos; luego se pueden quitar.
+                    const variantPermissions = MODULE_PERMISSION_OPTIONS[option.variant]
+                      .map((item) => permissionByName.get(item.permissionName)?.id)
+                      .filter((permissionId): permissionId is number => Boolean(permissionId))
+                    const nextPermissionIds = checked
+                      ? permissionIds.filter((permissionId) => !variantPermissions.includes(permissionId))
+                      : [...new Set([...permissionIds, ...variantPermissions])]
+                    onChange(nextRoleIds, nextPermissionIds)
+                  }}
+                />
+                {option.label}
+              </label>
+            )
+          })}
+        </div>
+      </div>
+      {VIEW_OPTIONS.map((option) => {
+        const role = roleByVariant[option.variant]
+        const enabled = Boolean(role && roleIds.includes(role.id))
+        if (!enabled || MODULE_PERMISSION_OPTIONS[option.variant].length === 0) return null
+        return (
+          <div className="field" key={`permissions-${option.variant}`}>
+            <span>Módulos de {variantLabelMap[option.variant]}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              {MODULE_PERMISSION_OPTIONS[option.variant].map((optionPermission) => {
+                const permission = permissionByName.get(optionPermission.permissionName)
+                if (!permission) return null
+                const checked = permissionIds.includes(permission.id)
+                return (
+                  <label
+                    key={optionPermission.permissionName}
+                    className="module-chip"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                      background: checked ? 'rgba(59,130,246,.14)' : undefined,
+                      borderColor: checked ? '#93c5fd' : undefined,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const nextPermissionIds = checked
+                          ? permissionIds.filter((permissionId) => permissionId !== permission.id)
+                          : [...permissionIds, permission.id]
+                        onChange(roleIds, nextPermissionIds)
+                      }}
+                    />
+                    {optionPermission.label}
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+const UserModal = ({
+  title,
+  form,
+  roles,
+  permissions,
+  setForm,
+  people,
+  error,
+  loading,
+  isEdit,
+  onSubmit,
+  onClose,
+}: UserModalProps) => {
   return (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -123,116 +277,32 @@ const UserModal = ({ title, form, roles, permissions, setForm, error, loading, i
           />
           Cuenta activa
         </label>
-        <div className="field">
-          <span>Vistas con acceso</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            {VIEW_OPTIONS.map((option) => {
-              const role = roleByVariant[option.variant]
-              if (!role) return null
-              const checked = form.roleIds.includes(role.id)
-              return (
-                <label
-                  key={option.variant}
-                  className="module-chip"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    cursor: 'pointer',
-                    background: checked ? 'rgba(34,197,94,.14)' : undefined,
-                    borderColor: checked ? '#86efac' : undefined,
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => {
-                      const nextRoleIds = checked
-                        ? form.roleIds.filter((roleId) => roleId !== role.id)
-                        : [...form.roleIds, role.id]
-
-                      const variantPermissions = MODULE_PERMISSION_OPTIONS[option.variant]
-                        .map((item) => permissionByName.get(item.permissionName)?.id)
-                        .filter((permissionId): permissionId is number => Boolean(permissionId))
-
-                      const nextPermissionIds = checked
-                        ? form.permissionIds.filter((permissionId) => !variantPermissions.includes(permissionId))
-                        : [...new Set([...form.permissionIds, ...variantPermissions])]
-
-                      setForm({ ...form, roleIds: nextRoleIds, permissionIds: nextPermissionIds })
-                    }}
-                  />
-                  {option.label}
-                </label>
-              )
-            })}
-          </div>
-        </div>
-        {VIEW_OPTIONS.map((option) => {
-          const role = roleByVariant[option.variant]
-          const enabled = Boolean(role && form.roleIds.includes(role.id))
-          return (
-            <div
-              className="field"
-              key={`permissions-${option.variant}`}
-              style={{ opacity: enabled ? 1 : 0.55 }}
-            >
-              <span>
-                Módulos de {variantLabelMap[option.variant]}
-                {!enabled ? ' (activa primero la vista)' : ''}
-              </span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                {MODULE_PERMISSION_OPTIONS[option.variant].map((optionPermission) => {
-                  const permission = permissionByName.get(optionPermission.permissionName)
-                  if (!permission) return null
-                  const checked = form.permissionIds.includes(permission.id)
-                  return (
-                    <label
-                      key={optionPermission.permissionName}
-                      className="module-chip"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        cursor: enabled ? 'pointer' : 'not-allowed',
-                        background: checked ? 'rgba(59,130,246,.14)' : undefined,
-                        borderColor: checked ? '#93c5fd' : undefined,
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!enabled}
-                        onChange={() => {
-                          const nextPermissionIds = checked
-                            ? form.permissionIds.filter((permissionId) => permissionId !== permission.id)
-                            : [...form.permissionIds, permission.id]
-                          setForm({ ...form, permissionIds: nextPermissionIds })
-                        }}
-                      />
-                      {optionPermission.label}
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
-        <div className="field">
-          <span>Vistas asignadas</span>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {form.roleIds.length === 0 ? (
-              <span className="module-chip">Sin accesos</span>
-            ) : (
-              VIEW_OPTIONS.filter((option) => {
-                const role = roleByVariant[option.variant]
-                return role ? form.roleIds.includes(role.id) : false
-              }).map((option) => (
-                <span key={`selected-${option.variant}`} className="module-chip">{option.label}</span>
-              ))
-            )}
-          </div>
-        </div>
+        <label className="field">
+          Ficha de persona
+          <select
+            className="input"
+            value={form.personId ?? ''}
+            onChange={(e) => setForm({ ...form, personId: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">Sin vincular (se busca por el correo)</option>
+            {people.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+                {person.email ? ` · ${person.email}` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="demo-meta">
+            Con la ficha, la persona ve en «Mi agenda» los eventos de sus equipos y ministerios.
+          </span>
+        </label>
+        <AccessPicker
+          roles={roles}
+          permissions={permissions}
+          roleIds={form.roleIds}
+          permissionIds={form.permissionIds}
+          onChange={(roleIds, permissionIds) => setForm({ ...form, roleIds, permissionIds })}
+        />
         {error && <div className="notice notice--error">{error}</div>}
         <div className="row-actions">
           <button className="primary" type="submit" disabled={loading}>
@@ -384,6 +454,221 @@ const RolePermissionsPanel = ({ roles, permissions }: RolePermissionsPanelProps)
   )
 }
 
+// ── Invitaciones ───────────────────────────────────────────────────────────────
+
+const INVITATION_STATUS_LABELS: Record<Invitation['status'], string> = {
+  pendiente: 'Pendiente',
+  usada: 'Usada',
+  vencida: 'Vencida',
+  revocada: 'Anulada',
+}
+
+const formatInvitationDate = (value: string | null) => {
+  if (!value) return '—'
+  const date = new Date(`${value}Z`)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** El enlace abre la app que corresponde: si la invitación es solo para Músicos, la app de músicos. */
+const invitationLink = (invitation: Pick<Invitation, 'roles'> & { code: string }) => {
+  const variants = invitation.roles
+    .map((role) => getRoleVariant(role.name))
+    .filter((variant): variant is AppVariant => Boolean(variant))
+  const builds = variants.map(buildForVariant)
+  const target = builds.length === 0 || builds.includes(CURRENT_APP_VARIANT) ? CURRENT_APP_VARIANT : builds[0]
+  const url = new URL(`${getAppBaseUrl(target)}/`)
+  url.searchParams.set('invitacion', invitation.code)
+  return url.toString()
+}
+
+type InvitationsPanelProps = {
+  roles: Role[]
+  permissions: Permission[]
+}
+
+const InvitationsPanel = ({ roles, permissions }: InvitationsPanelProps) => {
+  const { data: invitations = [], isLoading, error: fetchError } = useInvitations()
+  const createInvitation = useCreateInvitation()
+  const revokeInvitation = useRevokeInvitation()
+
+  const [email, setEmail] = useState('')
+  const [days, setDays] = useState(7)
+  const [roleIds, setRoleIds] = useState<number[]>([])
+  const [permissionIds, setPermissionIds] = useState<number[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [created, setCreated] = useState<CreatedInvitation | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [showUsed, setShowUsed] = useState(false)
+
+  const visible = invitations.filter((item) => showUsed || item.status === 'pendiente')
+  const hiddenCount = invitations.length - invitations.filter((item) => item.status === 'pendiente').length
+
+  const handleCreate = async (event: FormEvent) => {
+    event.preventDefault()
+    setError(null)
+    setCopied(false)
+    if (roleIds.length === 0) {
+      setError('Elige al menos una vista (Administración o Músicos).')
+      return
+    }
+    try {
+      const result = await createInvitation.mutateAsync({
+        email: email.trim() || null,
+        role_ids: roleIds,
+        permission_ids: permissionIds,
+        expires_in_days: days,
+      })
+      setCreated(result)
+      setEmail('')
+      setRoleIds([])
+      setPermissionIds([])
+    } catch (err: unknown) {
+      setError(parseError(err))
+    }
+  }
+
+  const copyLink = async () => {
+    if (!created) return
+    try {
+      await navigator.clipboard.writeText(invitationLink(created))
+      setCopied(true)
+    } catch {
+      setCopied(false)
+      setError('No se pudo copiar automáticamente: selecciona el enlace y cópialo.')
+    }
+  }
+
+  const accessLabel = (item: Invitation) =>
+    item.roles.length ? item.roles.map((role) => roleLabel(role.name)).join(', ') : 'Sin vista'
+
+  return (
+    <Panel
+      title="Invitaciones"
+      subtitle="Nadie puede registrarse por su cuenta: envía una invitación y la persona elige su contraseña. Cada enlace sirve una vez."
+      className="module-panel--full"
+    >
+      <div className="invitations-layout">
+        <form className="form invitations-form" onSubmit={handleCreate}>
+          <label className="field">
+            Correo de la persona (opcional)
+            <input
+              className="input"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="Si lo indicas, solo esa persona podrá usarla"
+              autoComplete="off"
+            />
+          </label>
+          <AccessPicker
+            roles={roles}
+            permissions={permissions}
+            roleIds={roleIds}
+            permissionIds={permissionIds}
+            onChange={(nextRoleIds, nextPermissionIds) => {
+              setRoleIds(nextRoleIds)
+              setPermissionIds(nextPermissionIds)
+            }}
+          />
+          <label className="field">
+            Vence en
+            <select className="input" value={days} onChange={(event) => setDays(Number(event.target.value))}>
+              <option value={1}>1 día</option>
+              <option value={3}>3 días</option>
+              <option value={7}>7 días</option>
+              <option value={14}>14 días</option>
+              <option value={30}>30 días</option>
+            </select>
+          </label>
+          {error && <div className="notice notice--error" role="alert">{error}</div>}
+          <div className="row-actions">
+            <button className="primary" type="submit" disabled={createInvitation.isPending}>
+              {createInvitation.isPending ? 'Creando…' : 'Crear invitación'}
+            </button>
+          </div>
+        </form>
+
+        {created && (
+          <div className="invitation-created" role="status">
+            <strong>Invitación lista{created.email ? ` para ${created.email}` : ''}</strong>
+            <p>
+              Envía este enlace por WhatsApp o correo. Solo se muestra ahora: si lo pierdes, anula esta
+              invitación y crea otra.
+            </p>
+            <div className="invitation-created__link">
+              <input
+                className="input"
+                readOnly
+                value={invitationLink(created)}
+                onFocus={(event) => event.target.select()}
+                aria-label="Enlace de invitación"
+              />
+              <button className="action-button" type="button" onClick={copyLink}>
+                {copied ? 'Copiado ✓' : 'Copiar enlace'}
+              </button>
+            </div>
+            <small className="field-hint">
+              Código: <code>{created.code}</code> · vence el {formatInvitationDate(created.expires_at)}. También
+              sirve pegándolo en “Usar mi invitación” al iniciar sesión.
+            </small>
+          </div>
+        )}
+      </div>
+
+      {fetchError && <div className="notice notice--error">Error al cargar invitaciones</div>}
+
+      <GenericTable<Invitation>
+        className="invitations-table"
+        loading={isLoading}
+        emptyMessage={showUsed ? 'Todavía no hay invitaciones.' : 'No hay invitaciones pendientes.'}
+        rows={visible}
+        columns={[
+          { key: 'email', label: 'Para', render: (value) => (value as string | null) || 'Cualquier correo' },
+          { key: 'roles', label: 'Accesos', render: (_, row) => accessLabel(row) },
+          {
+            key: 'status',
+            label: 'Estado',
+            render: (_, row) => (
+              <span className={`module-chip invitation-status invitation-status--${row.status}`}>
+                {INVITATION_STATUS_LABELS[row.status]}
+                {row.status === 'usada' && row.used_by ? ` · ${row.used_by}` : ''}
+              </span>
+            ),
+          },
+          { key: 'expires_at', label: 'Vence', render: (value) => formatInvitationDate(value as string) },
+          {
+            key: 'id',
+            label: 'Acciones',
+            render: (_, row) =>
+              row.status === 'pendiente' ? (
+                <button
+                  className="action-button danger"
+                  type="button"
+                  disabled={revokeInvitation.isPending}
+                  onClick={() => {
+                    if (window.confirm('¿Anular esta invitación? El enlace dejará de funcionar.')) {
+                      revokeInvitation.mutate(row.id)
+                    }
+                  }}
+                  style={{ fontSize: '0.82rem', padding: '4px 10px' }}
+                >
+                  Anular
+                </button>
+              ) : null,
+          },
+        ]}
+      />
+      {hiddenCount > 0 && (
+        <button className="action-button ghost" type="button" onClick={() => setShowUsed((value) => !value)}>
+          {showUsed ? 'Ver solo pendientes' : `Ver también usadas, vencidas y anuladas (${hiddenCount})`}
+        </button>
+      )}
+    </Panel>
+  )
+}
+
 // ── Panel principal ────────────────────────────────────────────────────────────
 
 const AdminUsersPanel: React.FC = () => {
@@ -399,6 +684,7 @@ const AdminUsersPanel: React.FC = () => {
   const [editTarget, setEditTarget] = useState<User | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm())
+  const people = usePersonOptions()
   const [mutationError, setMutationError] = useState<string | null>(null)
 
   const filtered = users.filter((u) => {
@@ -423,6 +709,7 @@ const AdminUsersPanel: React.FC = () => {
       email: user.email,
       password: '',
       active: user.active,
+      personId: user.person_id ?? null,
       roleIds: user.roles.map((role) => role.id),
       permissionIds: user.permissions.map((permission) => permission.id),
     })
@@ -451,12 +738,12 @@ const AdminUsersPanel: React.FC = () => {
         email: form.email,
         password: form.password,
         active: form.active,
-        person_id: null,
+        person_id: form.personId,
         role_ids: form.roleIds,
         permission_ids: form.permissionIds,
       })
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -473,13 +760,13 @@ const AdminUsersPanel: React.FC = () => {
           email: form.email,
           password: form.password || undefined,
           active: form.active,
-          person_id: editTarget.person_id ?? null,
+          person_id: form.personId,
           role_ids: form.roleIds,
           permission_ids: form.permissionIds,
         },
       })
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -490,7 +777,7 @@ const AdminUsersPanel: React.FC = () => {
     try {
       await deleteUser.mutateAsync(deleteTarget.id)
       closeAll()
-    } catch (err: any) {
+    } catch (err: unknown) {
       setMutationError(parseError(err))
     }
   }
@@ -571,14 +858,7 @@ const AdminUsersPanel: React.FC = () => {
               label: 'Activo',
               render: (val) => (
                 <span
-                  className={`module-chip`}
-                  style={{
-                    background: val ? 'rgba(34,197,94,.15)' : 'rgba(239,68,68,.12)',
-                    color: val ? '#16a34a' : '#dc2626',
-                    borderColor: val ? '#bbf7d0' : '#fca5a5',
-                    fontWeight: 600,
-                    fontSize: '0.78rem',
-                  }}
+                  className={`module-chip status-chip ${val ? 'status-chip--on' : 'status-chip--off'}`}
                 >
                   {val ? 'Activo' : 'Inactivo'}
                 </span>
@@ -588,22 +868,20 @@ const AdminUsersPanel: React.FC = () => {
               key: 'id',
               label: 'Acciones',
               render: (_, row) => (
-                <div className="row-actions" style={{ gap: 6 }}>
+                <div className="row-actions row-actions--compact">
                   <button
-                    className="action-button"
+                    className="action-button action-button--sm"
                     type="button"
                     onClick={() => openEdit(row)}
                     disabled={isMutating}
-                    style={{ fontSize: '0.82rem', padding: '4px 10px' }}
                   >
                     Editar
                   </button>
                   <button
-                    className="action-button danger"
+                    className="action-button action-button--sm danger"
                     type="button"
                     onClick={() => openDelete(row)}
                     disabled={isMutating}
-                    style={{ fontSize: '0.82rem', padding: '4px 10px' }}
                   >
                     Eliminar
                   </button>
@@ -614,6 +892,8 @@ const AdminUsersPanel: React.FC = () => {
         />
       </Panel>
 
+      <InvitationsPanel roles={roles} permissions={permissions} />
+
       <RolePermissionsPanel roles={roles} permissions={permissions} />
 
       {showCreate && (
@@ -622,6 +902,7 @@ const AdminUsersPanel: React.FC = () => {
           form={form}
           roles={roles}
           permissions={permissions}
+          people={people}
           setForm={setForm}
           error={mutationError}
           loading={createUser.isPending}
@@ -637,6 +918,7 @@ const AdminUsersPanel: React.FC = () => {
           form={form}
           roles={roles}
           permissions={permissions}
+          people={people}
           setForm={setForm}
           error={mutationError}
           loading={updateUser.isPending}
@@ -668,7 +950,9 @@ function parseError(err: unknown): string {
     try {
       const parsed = JSON.parse(err.message)
       if (parsed?.detail) return parsed.detail
-    } catch {}
+    } catch {
+      // No es JSON: se usa el mensaje tal cual.
+    }
     return err.message
   }
   return 'Error desconocido'

@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import type { Event, Facility, Ministry, Person, Reservation } from '../types'
-import type { CalendarItem } from '../utils/calendar'
+import type { Event, EventAudience, Facility, Ministry, Person, Reservation, Team } from '../types'
+import EventInvitees from './EventInvitees'
+import {
+  dateKeyOf,
+  findReservationConflict,
+  formatShortDate,
+  timelineSpanOf,
+  timeOf,
+  toLocalDateKey,
+  type CalendarItem,
+} from '../utils/calendar'
 
 type CalendarEventForm = {
   id: string
@@ -10,6 +19,8 @@ type CalendarEventForm = {
   schedule: string
   is_worship: boolean
   timeline_blocks: string
+  audience: EventAudience
+  team_id: string
 }
 
 type CalendarReservationForm = {
@@ -44,6 +55,7 @@ type CalendarPanelProps = {
   responsableName: string
   setResponsableName: (value: string) => void
   ministries: Ministry[]
+  teams: Team[]
   facilities: Facility[]
   people: Person[]
   serverPeople: Person[]
@@ -150,6 +162,7 @@ const CalendarPanel = ({
   responsableName,
   setResponsableName,
   ministries,
+  teams,
   facilities,
   people,
   serverPeople,
@@ -192,6 +205,38 @@ const CalendarPanel = ({
   const visibleTimelineBlocks = timelineBlocks.length
     ? timelineBlocks
     : [{ inicio: '', fin: '', tipo: '', observacion: '', encargado_person_id: '' }]
+
+  const timelineSpan = timelineSpanOf(calendarEventForm.timeline_blocks)
+
+  // Aviso antes de guardar: el mismo espacio ya está reservado en ese horario.
+  const facilityConflict = useMemo(() => {
+    const facilityId = Number(calendarReservationForm.facility_id)
+    const start = reservationStartTime || timelineSpan?.start || ''
+    const end = reservationEndTime || timelineSpan?.end || ''
+    const conflict = findReservationConflict(
+      reservations,
+      facilityId,
+      calendarEventForm.date,
+      start,
+      end,
+      calendarReservationForm.id ? Number(calendarReservationForm.id) : undefined
+    )
+    if (!conflict) return ''
+    const facilityName = facilities.find((item) => item.id === facilityId)?.name ?? 'El espacio'
+    const otherEvent = conflict.event_id ? eventsById.get(conflict.event_id)?.name : undefined
+    return `${facilityName} ya está reservado de ${timeOf(conflict.inicio)} a ${timeOf(conflict.fin)}${otherEvent ? ` para «${otherEvent}»` : ''}. Elige otro espacio u horario.`
+  }, [
+    calendarReservationForm.facility_id,
+    calendarReservationForm.id,
+    calendarEventForm.date,
+    reservationStartTime,
+    reservationEndTime,
+    timelineSpan?.start,
+    timelineSpan?.end,
+    reservations,
+    facilities,
+    eventsById,
+  ])
 
   const timelineTypeRows = useMemo(
     () => timelineTypes.map((type, index) => ({ index, type, actions: '' })),
@@ -527,12 +572,15 @@ const CalendarPanel = ({
               <div key={`calendar-empty-${index}`} className="calendar-day calendar-day--empty" />
             )
           }
-          const dateKey = day.toISOString().split('T')[0]
+          // Fecha local: toISOString() pasa a UTC y puede correr el día.
+          const dateKey = toLocalDateKey(day)
           const items = calendarItemsByDate.get(dateKey) ?? []
+          const isToday = dateKey === toLocalDateKey(new Date())
           return (
             <div
               key={`calendar-day-${dateKey}`}
-              className="calendar-day"
+              className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
+              aria-current={isToday ? 'date' : undefined}
               onClick={() => onDayClick(dateKey)}
               role="button"
               tabIndex={0}
@@ -557,13 +605,16 @@ const CalendarPanel = ({
                           setCalendarEventForm({
                             id: String(selectedEvent.id),
                             name: selectedEvent.name,
-                            date: selectedEvent.date ?? '',
+                            // El input date solo acepta YYYY-MM-DD; con la hora quedaba vacío y al guardar se borraba la fecha.
+                            date: selectedEvent.date ? dateKeyOf(selectedEvent.date) : '',
                             ministry_id: selectedEvent.ministry_id
                               ? String(selectedEvent.ministry_id)
                               : '',
                             schedule: selectedEvent.schedule ?? '',
                             is_worship: Boolean(selectedEvent.is_worship),
                             timeline_blocks: timelineByEventId.get(selectedEvent.id) ?? '',
+                            audience: selectedEvent.audience ?? 'general',
+                            team_id: selectedEvent.team_id ? String(selectedEvent.team_id) : '',
                           })
                         }
                       }
@@ -601,6 +652,20 @@ const CalendarPanel = ({
                               : ''
                           )
                         }
+                      } else {
+                        // Evento sin reserva: limpiar la reserva anterior para no moverla a este evento al guardar.
+                        setCalendarReservationForm({
+                          id: '',
+                          facility_id: '',
+                          event_id: item.eventId ? String(item.eventId) : '',
+                          inicio: '',
+                          fin: '',
+                          responsable_person_id: '',
+                          estado: '',
+                        })
+                        setReservationStartTime('')
+                        setReservationEndTime('')
+                        setResponsableName('')
                       }
                     }}
                   >
@@ -660,26 +725,104 @@ const CalendarPanel = ({
                 }
               />
             </label>
-            <label className="field">
-              Ministerio
-              <select
-                className="input"
-                value={calendarEventForm.ministry_id}
-                onChange={(event) =>
-                  setCalendarEventForm({
-                    ...calendarEventForm,
-                    ministry_id: event.target.value,
-                  })
-                }
-              >
-                <option value="">Sin ministerio asignado</option>
-                {ministries.map((ministry) => (
-                  <option key={`calendar-ministry-${ministry.id}`} value={ministry.id}>
-                    {ministry.name}
-                  </option>
+            <fieldset className="field audience-picker">
+              <legend>¿A quién va dirigido?</legend>
+              <div className="audience-options" role="radiogroup">
+                {(
+                  [
+                    ['general', 'Toda la iglesia'],
+                    ['ministry', 'Un ministerio'],
+                    ['team', 'Un equipo'],
+                  ] as Array<[EventAudience, string]>
+                ).map(([value, label]) => (
+                  <label
+                    key={value}
+                    className={`audience-option ${calendarEventForm.audience === value ? 'is-selected' : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="event-audience"
+                      value={value}
+                      checked={calendarEventForm.audience === value}
+                      onChange={() =>
+                        setCalendarEventForm({
+                          ...calendarEventForm,
+                          audience: value,
+                          team_id: value === 'team' ? calendarEventForm.team_id : '',
+                        })
+                      }
+                    />
+                    {label}
+                  </label>
                 ))}
-              </select>
-            </label>
+              </div>
+              <span className="demo-meta">
+                {calendarEventForm.audience === 'general'
+                  ? 'Lo verán todas las personas en su agenda.'
+                  : calendarEventForm.audience === 'ministry'
+                    ? 'Lo verán quienes sirven en los equipos del ministerio y de sus sub-ministerios.'
+                    : 'Lo verán solo los integrantes del equipo.'}{' '}
+                Luego puedes invitar a alguien más desde «Invitados».
+              </span>
+            </fieldset>
+            {calendarEventForm.audience === 'team' ? (
+              <label className="field">
+                Equipo
+                <select
+                  className="input"
+                  value={calendarEventForm.team_id}
+                  required
+                  onChange={(event) => {
+                    const team = teams.find((item) => String(item.id) === event.target.value)
+                    // El ministerio que organiza es el del equipo: no se pregunta dos veces.
+                    setCalendarEventForm({
+                      ...calendarEventForm,
+                      team_id: event.target.value,
+                      ministry_id: team?.ministry_id ? String(team.ministry_id) : '',
+                    })
+                  }}
+                >
+                  <option value="">Elige el equipo</option>
+                  {ministries.map((ministry) => {
+                    const ministryTeams = teams.filter((team) => team.ministry_id === ministry.id)
+                    if (ministryTeams.length === 0) return null
+                    return (
+                      <optgroup key={`calendar-team-group-${ministry.id}`} label={ministry.name}>
+                        {ministryTeams.map((team) => (
+                          <option key={`calendar-team-${team.id}`} value={team.id}>
+                            {team.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )
+                  })}
+                </select>
+              </label>
+            ) : (
+              <label className="field">
+                {calendarEventForm.audience === 'ministry' ? 'Ministerio' : 'Ministerio que organiza (opcional)'}
+                <select
+                  className="input"
+                  value={calendarEventForm.ministry_id}
+                  required={calendarEventForm.audience === 'ministry'}
+                  onChange={(event) =>
+                    setCalendarEventForm({
+                      ...calendarEventForm,
+                      ministry_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">
+                    {calendarEventForm.audience === 'ministry' ? 'Elige el ministerio' : 'Sin ministerio asignado'}
+                  </option>
+                  {ministries.map((ministry) => (
+                    <option key={`calendar-ministry-${ministry.id}`} value={ministry.id}>
+                      {ministry.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="field">
               Nota breve
               <input
@@ -850,24 +993,45 @@ const CalendarPanel = ({
                 ))}
               </select>
             </label>
-            <label className="field">
-              Inicio
-              <input
-                className="input"
-                type="time"
-                value={reservationStartTime}
-                onChange={(event) => setReservationStartTime(event.target.value)}
-              />
-            </label>
-            <label className="field">
-              Fin
-              <input
-                className="input"
-                type="time"
-                value={reservationEndTime}
-                onChange={(event) => setReservationEndTime(event.target.value)}
-              />
-            </label>
+            {/* La fecha es la del evento y el horario sale del cronograma: no se vuelve a pedir. */}
+            <p className="field-hint">
+              {calendarEventForm.date
+                ? `Fecha: ${formatShortDate(calendarEventForm.date)} (la del evento)`
+                : 'Fecha: elige la fecha del evento arriba'}
+              {timelineSpan && !reservationStartTime && !reservationEndTime
+                ? ` · Horario del cronograma: ${timelineSpan.start} – ${timelineSpan.end}`
+                : ''}
+            </p>
+            <details className="reservation-time-override" open={Boolean(reservationStartTime || reservationEndTime) || !timelineSpan}>
+              <summary>
+                {timelineSpan ? 'Usar otro horario para el espacio' : 'Horario del espacio'}
+              </summary>
+              <label className="field">
+                Inicio
+                <input
+                  className="input"
+                  type="time"
+                  value={reservationStartTime}
+                  onChange={(event) => setReservationStartTime(event.target.value)}
+                  placeholder={timelineSpan?.start}
+                />
+              </label>
+              <label className="field">
+                Fin
+                <input
+                  className="input"
+                  type="time"
+                  value={reservationEndTime}
+                  onChange={(event) => setReservationEndTime(event.target.value)}
+                  placeholder={timelineSpan?.end}
+                />
+              </label>
+            </details>
+            {facilityConflict ? (
+              <p className="notice notice--error" role="alert">
+                {facilityConflict}
+              </p>
+            ) : null}
             <label className="field">
               Responsable
               <input
@@ -927,6 +1091,31 @@ const CalendarPanel = ({
           </div>
         </form>
       </div>
+
+      {calendarEventForm.id && (
+        <div className="module-panel calendar-combined-card" id="event-invitees">
+          <div className="module-summary">
+            <div>
+              <h3>Invitados</h3>
+              <p>
+                Quién está invitado a «{calendarEventForm.name || 'este evento'}» y qué respondió desde su agenda.
+              </p>
+            </div>
+          </div>
+          {(() => {
+            // Al guardar otro destinatario (equipo, ministerio) la lista se vuelve a cargar.
+            const saved = eventsById.get(Number(calendarEventForm.id))
+            const savedKey = `${calendarEventForm.id}-${saved?.audience}-${saved?.team_id}-${saved?.ministry_id}`
+            return (
+              <EventInvitees
+                key={savedKey}
+                eventId={Number(calendarEventForm.id)}
+                people={serverPeople.length ? serverPeople : people}
+              />
+            )
+          })()}
+        </div>
+      )}
 
       <div className="module-panel calendar-combined-card">
         <div className="module-summary">

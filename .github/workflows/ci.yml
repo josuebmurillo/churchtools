@@ -1,0 +1,101 @@
+# Integración continua: backend (ruff + pytest en SQLite y PostgreSQL), frontend (ESLint + build de
+# ambas apps) e imágenes Docker. Corre en cada push y pull request; no publica nada.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: church_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d church_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check app tests
+      - name: Pruebas (SQLite)
+        run: pytest -q
+      - name: Pruebas (PostgreSQL)
+        env:
+          CHURCH_DATABASE_URL: postgresql+psycopg2://postgres:postgres@localhost:5432/church_test
+        run: pytest -q
+
+  frontend:
+    name: Frontend (ESLint + pruebas + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: ESLint
+        run: npm run lint
+      - name: Pruebas (Vitest)
+        run: npm test
+      - name: Build (administración)
+        run: npm run build
+        env:
+          VITE_APP_VARIANT: admin
+      - name: Build (músicos)
+        run: npm run build
+        env:
+          VITE_APP_VARIANT: music
+
+  docker:
+    name: Imágenes Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imagen del backend
+        run: docker build --build-arg WITH_ML=false -t churchtools-backend:ci backend
+      - name: Imagen del frontend (administración)
+        run: docker build --build-arg VITE_APP_VARIANT=admin -t churchtools-frontend:ci frontend
+      - name: Imagen del frontend (músicos)
+        run: docker build --build-arg VITE_APP_VARIANT=music -t churchtools-music-frontend:ci frontend

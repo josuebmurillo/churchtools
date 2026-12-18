@@ -2,22 +2,14 @@
 
 import uuid
 
+from helpers import create_user, login_headers
+
 from app.modules.security.router import PermissionModel, SessionLocal, UserPermissionModel
 
 
 def _register_and_login(client, username: str) -> str:
-    password = "clave-segura-123"
-    created = client.post(
-        "/api/security/auth/register",
-        json={"username": username, "email": f"{username}@example.org", "password": password},
-    )
-    assert created.status_code == 200, created.text
-    login = client.post(
-        "/api/security/auth/login",
-        json={"identifier": username, "password": password},
-    )
-    assert login.status_code == 200, login.text
-    return login.json()["access_token"]
+    user = create_user(username.split("_")[0])
+    return login_headers(client, user["username"])["Authorization"].removeprefix("Bearer ")
 
 
 def test_health_of_every_module(client):
@@ -41,8 +33,22 @@ def test_health_of_every_module(client):
         assert response.status_code == 200, module
 
 
-def test_open_module_needs_no_token(client):
-    assert client.get("/api/people/people").status_code == 200
+def test_health_needs_no_token(client):
+    # pdfs y multitracks exigen sesión (sus archivos se abren con URL firmada); /health no.
+    assert client.get("/api/pdfs/health").status_code == 200
+    assert client.get("/api/multitracks/health").status_code == 200
+
+
+def test_personal_data_modules_require_session(client):
+    token = _register_and_login(client, f"sesion_{uuid.uuid4().hex[:8]}")
+    headers = {"Authorization": f"Bearer {token}"}
+    for path in ["/api/people/people", "/api/groups/small-groups", "/api/comms/announcements"]:
+        assert client.get(path).status_code == 401, path
+        assert client.get(path, headers={"Authorization": "Bearer token-falso"}).status_code == 401, path
+        # Basta con una sesión válida: no se exige un permiso concreto.
+        assert client.get(path, headers=headers).status_code == 200, path
+    for module in ["people", "groups", "comms"]:
+        assert client.get(f"/api/{module}/health").status_code == 200, module
 
 
 def test_protected_module_requires_token(client):

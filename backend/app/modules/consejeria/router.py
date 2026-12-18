@@ -70,10 +70,10 @@ def create_consejeria(payload: ConsejeriaCreate):
         if payload.solicitante_person_id == payload.consejero_person_id:
             raise HTTPException(
                 status_code=400,
-                detail="Counselor and requesting person must be different",
+                detail="Quien aconseja y quien pide la consejería deben ser personas distintas.",
             )
         if payload.estado and payload.estado not in CONSEJERIA_STATES:
-            raise HTTPException(status_code=400, detail="Invalid consejeria status")
+            raise HTTPException(status_code=400, detail="Estado de consejería no válido.")
         consejeria = ConsejeriaModel(**payload.dict())
         db.add(consejeria)
         db.commit()
@@ -86,7 +86,7 @@ def get_consejeria(consejeria_id: int):
     with SessionLocal() as db:
         consejeria = db.get(ConsejeriaModel, consejeria_id)
         if not consejeria:
-            raise HTTPException(status_code=404, detail="Consejeria not found")
+            raise HTTPException(status_code=404, detail="Esa consejería no existe.")
         return consejeria
 
 
@@ -95,14 +95,14 @@ def update_consejeria(consejeria_id: int, payload: ConsejeriaCreate):
     with SessionLocal() as db:
         consejeria = db.get(ConsejeriaModel, consejeria_id)
         if not consejeria:
-            raise HTTPException(status_code=404, detail="Consejeria not found")
+            raise HTTPException(status_code=404, detail="Esa consejería no existe.")
         if payload.solicitante_person_id == payload.consejero_person_id:
             raise HTTPException(
                 status_code=400,
-                detail="Counselor and requesting person must be different",
+                detail="Quien aconseja y quien pide la consejería deben ser personas distintas.",
             )
         if payload.estado and payload.estado not in CONSEJERIA_STATES:
-            raise HTTPException(status_code=400, detail="Invalid consejeria status")
+            raise HTTPException(status_code=400, detail="Estado de consejería no válido.")
         for key, value in payload.dict().items():
             setattr(consejeria, key, value)
         db.commit()
@@ -115,7 +115,7 @@ def delete_consejeria(consejeria_id: int):
     with SessionLocal() as db:
         consejeria = db.get(ConsejeriaModel, consejeria_id)
         if not consejeria:
-            raise HTTPException(status_code=404, detail="Consejeria not found")
+            raise HTTPException(status_code=404, detail="Esa consejería no existe.")
         db.delete(consejeria)
         db.commit()
         return {"deleted": True, "id": consejeria_id}

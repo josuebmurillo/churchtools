@@ -10,11 +10,11 @@ from sqlalchemy import Column, DateTime, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.signed_urls import sign_path
 
 router = APIRouter()
 
 STORAGE_DIR = os.getenv("PDFS_STORAGE_DIR", "/data/pdfs")
-PUBLIC_BASE_PATH = os.getenv("PDFS_PUBLIC_BASE_PATH", "/pdfs")
 
 
 Base = declarative_base()
@@ -55,10 +55,8 @@ class PdfPublic(BaseModel):
 
 
 def build_file_url(pdf_id: int) -> str:
-    base = PUBLIC_BASE_PATH.rstrip("/")
-    if not base:
-        return f"/pdfs/{pdf_id}/file"
-    return f"{base}/pdfs/{pdf_id}/file"
+    # Firmada: el navegador abre el PDF en un iframe o pestaña nueva, sin encabezado Authorization.
+    return sign_path(f"/api/pdfs/pdfs/{pdf_id}/file")
 
 
 @router.get("/health")
@@ -85,7 +83,7 @@ def list_pdfs():
 @router.post("/pdfs", response_model=PdfCreateResponse)
 def upload_pdf(file: UploadFile = File(...)):
     if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are allowed")
+        raise HTTPException(status_code=400, detail="Solo se aceptan archivos PDF.")
 
     file_id = uuid.uuid4().hex
     safe_name = f"{file_id}.pdf"
@@ -117,7 +115,7 @@ def get_pdf(pdf_id: int):
     with SessionLocal() as db:
         pdf = db.get(PdfModel, pdf_id)
         if not pdf:
-            raise HTTPException(status_code=404, detail="PDF not found")
+            raise HTTPException(status_code=404, detail="Ese PDF no existe.")
         return PdfPublic(
             id=pdf.id,
             filename=pdf.filename,
@@ -132,9 +130,9 @@ def download_pdf(pdf_id: int):
     with SessionLocal() as db:
         pdf = db.get(PdfModel, pdf_id)
         if not pdf:
-            raise HTTPException(status_code=404, detail="PDF not found")
+            raise HTTPException(status_code=404, detail="Ese PDF no existe.")
         if not os.path.exists(pdf.storage_path):
-            raise HTTPException(status_code=404, detail="File not found")
+            raise HTTPException(status_code=404, detail="No se encontró el archivo.")
         return FileResponse(
             pdf.storage_path,
             media_type=pdf.content_type or "application/pdf",
@@ -147,7 +145,7 @@ def delete_pdf(pdf_id: int):
     with SessionLocal() as db:
         pdf = db.get(PdfModel, pdf_id)
         if not pdf:
-            raise HTTPException(status_code=404, detail="PDF not found")
+            raise HTTPException(status_code=404, detail="Ese PDF no existe.")
         if os.path.exists(pdf.storage_path):
             os.remove(pdf.storage_path)
         db.delete(pdf)

@@ -103,7 +103,7 @@ def get_role(role_id: int):
     with SessionLocal() as db:
         role = db.get(VolunteerRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         return role
 
 
@@ -112,7 +112,7 @@ def update_role(role_id: int, payload: VolunteerRoleCreate):
     with SessionLocal() as db:
         role = db.get(VolunteerRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         for key, value in payload.dict().items():
             setattr(role, key, value)
         db.commit()
@@ -125,10 +125,10 @@ def delete_role(role_id: int):
     with SessionLocal() as db:
         role = db.get(VolunteerRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         shift = db.query(ShiftModel).filter_by(role_id=role_id).first()
         if shift:
-            raise HTTPException(status_code=400, detail="Role has shifts")
+            raise HTTPException(status_code=400, detail="Ese rol tiene turnos; elimínalos primero.")
         db.delete(role)
         db.commit()
         return {"deleted": True, "id": role_id}
@@ -145,9 +145,9 @@ def create_shift(payload: ShiftCreate):
     with SessionLocal() as db:
         role = db.get(VolunteerRoleModel, payload.role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
-            raise HTTPException(status_code=400, detail="Shift start must be before end")
+            raise HTTPException(status_code=400, detail="El turno debe empezar antes de terminar.")
         shift = ShiftModel(**payload.dict())
         db.add(shift)
         db.commit()
@@ -160,7 +160,7 @@ def get_shift(shift_id: int):
     with SessionLocal() as db:
         shift = db.get(ShiftModel, shift_id)
         if not shift:
-            raise HTTPException(status_code=404, detail="Shift not found")
+            raise HTTPException(status_code=404, detail="Ese turno no existe.")
         return shift
 
 
@@ -169,12 +169,12 @@ def update_shift(shift_id: int, payload: ShiftCreate):
     with SessionLocal() as db:
         shift = db.get(ShiftModel, shift_id)
         if not shift:
-            raise HTTPException(status_code=404, detail="Shift not found")
+            raise HTTPException(status_code=404, detail="Ese turno no existe.")
         role = db.get(VolunteerRoleModel, payload.role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
-            raise HTTPException(status_code=400, detail="Shift start must be before end")
+            raise HTTPException(status_code=400, detail="El turno debe empezar antes de terminar.")
         for key, value in payload.dict().items():
             setattr(shift, key, value)
         db.commit()
@@ -187,7 +187,7 @@ def delete_shift(shift_id: int):
     with SessionLocal() as db:
         shift = db.get(ShiftModel, shift_id)
         if not shift:
-            raise HTTPException(status_code=404, detail="Shift not found")
+            raise HTTPException(status_code=404, detail="Ese turno no existe.")
         db.delete(shift)
         db.commit()
         return {"deleted": True, "id": shift_id}
@@ -204,16 +204,16 @@ def create_assignment(payload: ShiftAssignmentCreate):
     with SessionLocal() as db:
         shift = db.get(ShiftModel, payload.shift_id)
         if not shift:
-            raise HTTPException(status_code=404, detail="Shift not found")
+            raise HTTPException(status_code=404, detail="Ese turno no existe.")
         existing = (
             db.query(ShiftAssignmentModel)
             .filter_by(shift_id=payload.shift_id, person_id=payload.person_id)
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Assignment already exists")
+            raise HTTPException(status_code=400, detail="Esa asignación ya existe.")
         if payload.estado and payload.estado not in SHIFT_ASSIGNMENT_STATES:
-            raise HTTPException(status_code=400, detail="Invalid assignment status")
+            raise HTTPException(status_code=400, detail="Estado de asignación no válido.")
         assignment = ShiftAssignmentModel(**payload.dict())
         db.add(assignment)
         db.commit()
@@ -226,7 +226,7 @@ def get_assignment(assignment_id: int):
     with SessionLocal() as db:
         assignment = db.get(ShiftAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         return assignment
 
 
@@ -235,19 +235,19 @@ def update_assignment(assignment_id: int, payload: ShiftAssignmentCreate):
     with SessionLocal() as db:
         assignment = db.get(ShiftAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         shift = db.get(ShiftModel, payload.shift_id)
         if not shift:
-            raise HTTPException(status_code=404, detail="Shift not found")
+            raise HTTPException(status_code=404, detail="Ese turno no existe.")
         existing = (
             db.query(ShiftAssignmentModel)
             .filter_by(shift_id=payload.shift_id, person_id=payload.person_id)
             .first()
         )
         if existing and existing.id != assignment_id:
-            raise HTTPException(status_code=400, detail="Assignment already exists")
+            raise HTTPException(status_code=400, detail="Esa asignación ya existe.")
         if payload.estado and payload.estado not in SHIFT_ASSIGNMENT_STATES:
-            raise HTTPException(status_code=400, detail="Invalid assignment status")
+            raise HTTPException(status_code=400, detail="Estado de asignación no válido.")
         for key, value in payload.dict().items():
             setattr(assignment, key, value)
         db.commit()
@@ -260,7 +260,7 @@ def delete_assignment(assignment_id: int):
     with SessionLocal() as db:
         assignment = db.get(ShiftAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         db.delete(assignment)
         db.commit()
         return {"deleted": True, "id": assignment_id}

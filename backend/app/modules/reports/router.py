@@ -1,6 +1,3 @@
-import os
-
-import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import Column, Integer, String, inspect, text
@@ -9,8 +6,6 @@ from sqlalchemy.orm import declarative_base
 from app.core.db import SessionLocal, engine
 
 router = APIRouter()
-
-EVENTS_SERVICE_URL = os.getenv("EVENTS_SERVICE_URL", "http://events:8000")
 
 Base = declarative_base()
 
@@ -58,16 +53,32 @@ def ensure_column_exists(table_name: str, column_name: str, column_sql: str) -> 
 
 
 def get_event_for_attendance(event_id: int) -> dict:
-    try:
-        response = httpx.get(f"{EVENTS_SERVICE_URL}/events/{event_id}", timeout=10)
-    except httpx.RequestError as exc:
-        raise HTTPException(status_code=503, detail="Events service unavailable") from exc
+    """Lee el evento directo del módulo de eventos (antes era HTTP a otro microservicio)."""
+    from app.modules.events import router as events
 
-    if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="Event not found")
-    if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail="Could not validate event")
-    return response.json()
+    with SessionLocal() as db:
+        event = db.get(events.EventModel, event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
+        return {"id": event.id, "is_worship": bool(event.is_worship), "date": event.date}
+
+
+def ensure_single_report_per_event(db, event_id: int | None, exclude_id: int | None = None) -> None:
+    """Un culto tiene un solo reporte de asistencia: el segundo se rechaza (409) en vez de duplicar."""
+    if event_id is None:
+        return
+    query = db.query(AttendanceSnapshotModel).filter(AttendanceSnapshotModel.event_id == event_id)
+    if exclude_id is not None:
+        query = query.filter(AttendanceSnapshotModel.id != exclude_id)
+    existing = query.first()
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Este culto ya tiene un reporte de asistencia (id {existing.id}); "
+                "edítalo en lugar de crear otro."
+            ),
+        )
 
 
 def resolve_attendance_fecha_and_event(fecha: str, event_id: int | None) -> tuple[str, int | None]:
@@ -76,11 +87,13 @@ def resolve_attendance_fecha_and_event(fecha: str, event_id: int | None) -> tupl
 
     event = get_event_for_attendance(event_id)
     if not event.get("is_worship", False):
-        raise HTTPException(status_code=400, detail="Attendance reports only allow events marked as culto")
+        raise HTTPException(
+            status_code=400, detail="Los reportes de asistencia son solo para eventos marcados como culto."
+        )
 
     event_date = (event.get("date") or "").strip()
     if not event_date:
-        raise HTTPException(status_code=400, detail="Selected culto event must have a date")
+        raise HTTPException(status_code=400, detail="El culto elegido no tiene fecha.")
 
     return event_date.split("T")[0], event_id
 
@@ -140,6 +153,7 @@ def create_attendance_snapshot(payload: AttendanceSnapshotCreate):
     total_asistencia = total_visitantes + total_servidores
 
     with SessionLocal() as db:
+        ensure_single_report_per_event(db, event_id)
         snapshot = AttendanceSnapshotModel(
             fecha=fecha,
             event_id=event_id,
@@ -170,7 +184,8 @@ def update_attendance_snapshot(snapshot_id: int, payload: AttendanceSnapshotCrea
     with SessionLocal() as db:
         snapshot = db.get(AttendanceSnapshotModel, snapshot_id)
         if not snapshot:
-            raise HTTPException(status_code=404, detail="Attendance snapshot not found")
+            raise HTTPException(status_code=404, detail="Ese reporte de asistencia no existe.")
+        ensure_single_report_per_event(db, event_id, exclude_id=snapshot_id)
         snapshot.fecha = fecha
         snapshot.event_id = event_id
         snapshot.total_asistencia = total_asistencia
@@ -193,7 +208,7 @@ def delete_attendance_snapshot(snapshot_id: int):
     with SessionLocal() as db:
         snapshot = db.get(AttendanceSnapshotModel, snapshot_id)
         if not snapshot:
-            raise HTTPException(status_code=404, detail="Attendance snapshot not found")
+            raise HTTPException(status_code=404, detail="Ese reporte de asistencia no existe.")
         db.delete(snapshot)
         db.commit()
         return {"deleted": True, "id": snapshot_id}
@@ -254,7 +269,7 @@ def update_participation_snapshot(snapshot_id: int, payload: ParticipationSnapsh
     with SessionLocal() as db:
         snapshot = db.get(ParticipationSnapshotModel, snapshot_id)
         if not snapshot:
-            raise HTTPException(status_code=404, detail="Participation snapshot not found")
+            raise HTTPException(status_code=404, detail="Ese registro de participación no existe.")
         snapshot.fecha = payload.fecha
         snapshot.event_id = payload.event_id
         snapshot.total_activos = payload.total_activos
@@ -275,7 +290,7 @@ def delete_participation_snapshot(snapshot_id: int):
     with SessionLocal() as db:
         snapshot = db.get(ParticipationSnapshotModel, snapshot_id)
         if not snapshot:
-            raise HTTPException(status_code=404, detail="Participation snapshot not found")
+            raise HTTPException(status_code=404, detail="Ese registro de participación no existe.")
         db.delete(snapshot)
         db.commit()
         return {"deleted": True, "id": snapshot_id}

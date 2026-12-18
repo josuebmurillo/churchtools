@@ -1,18 +1,14 @@
-import json
-import os
-from typing import Optional
-from urllib import error, request
+from typing import Literal, Optional, get_args
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
 from sqlalchemy import Column, Integer, String, Text, func, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.signed_urls import signed_pdf_url, strip_pdf_signature
 
 router = APIRouter()
-
-EVENTS_SERVICE_URL = os.getenv("EVENTS_SERVICE_URL", "http://events:8000")
 
 
 Base = declarative_base()
@@ -28,6 +24,27 @@ class SongModel(Base):
     chord_chart_pdf_url = Column(String, nullable=True)
     youtube_url = Column(String, nullable=True)
     lyrics_markdown = Column(Text, nullable=True)
+    # Estado en el repertorio (uno solo, ver SONG_STATUSES).
+    status = Column(String, nullable=True, index=True)
+    # Etiquetas adicionales (varias, ver SONG_TAGS), guardadas separadas por coma.
+    tags_csv = Column("tags", String, nullable=True)
+    version_artist = Column(String, nullable=True)
+    category = Column(String, nullable=True)
+    genre = Column(String, nullable=True)
+    service_section = Column(String, nullable=True)
+    original_year = Column(String, nullable=True)
+    version_year = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
+
+    @property
+    def tags(self) -> list[str]:
+        return [tag for tag in (self.tags_csv or "").split(",") if tag]
+
+    @tags.setter
+    def tags(self, values: list[str] | None) -> None:
+        # Sin duplicados y en el orden canónico de SONG_TAGS.
+        chosen = set(values or [])
+        self.tags_csv = ",".join(tag for tag in SONG_TAGS if tag in chosen) or None
 
 
 class RepertoireModel(Base):
@@ -56,6 +73,15 @@ def init_db():
         db.commit()
 
 
+# Estado de una canción en el repertorio (ciclo de vida): uno por canción.
+SongStatus = Literal["activa", "en_implementacion", "legado", "archivada", "en_pausa"]
+SONG_STATUSES: tuple[str, ...] = get_args(SongStatus)
+
+# Etiquetas que se suman al estado: temporadas y el repertorio "Follow Me". Varias por canción.
+SongTag = Literal["navidad", "resurreccion", "follow_me"]
+SONG_TAGS: tuple[str, ...] = get_args(SongTag)
+
+
 class SongCreate(BaseModel):
     name: str
     author: Optional[str] = None
@@ -64,17 +90,49 @@ class SongCreate(BaseModel):
     chord_chart_pdf_url: Optional[str] = None
     youtube_url: Optional[str] = None
     lyrics_markdown: Optional[str] = None
+    status: Optional[SongStatus] = None
+    tags: list[SongTag] = []
+    version_artist: Optional[str] = None
+    category: Optional[str] = None
+    genre: Optional[str] = None
+    service_section: Optional[str] = None
+    original_year: Optional[str] = None
+    version_year: Optional[str] = None
+    notes: Optional[str] = None
+
+    @field_validator("chord_chart_pdf_url")
+    @classmethod
+    def _store_pdf_without_signature(cls, value: Optional[str]) -> Optional[str]:
+        # La firma vence: se guarda solo la ruta del PDF propio.
+        return strip_pdf_signature(value)
+
+
+# Columnas añadidas después de la creación original de la tabla `songs`.
+# create_all no altera tablas existentes, así que se agregan aquí si faltan.
+SONG_EXTRA_COLUMNS = {
+    "youtube_url": "VARCHAR",
+    "lyrics_markdown": "TEXT",
+    "status": "VARCHAR",
+    "tags": "VARCHAR",
+    "version_artist": "VARCHAR",
+    "category": "VARCHAR",
+    "genre": "VARCHAR",
+    "service_section": "VARCHAR",
+    "original_year": "VARCHAR",
+    "version_year": "VARCHAR",
+    "notes": "TEXT",
+}
 
 
 def ensure_song_columns() -> None:
     inspector = inspect(engine)
     existing_columns = {column["name"] for column in inspector.get_columns("songs")}
 
-    statements: list[str] = []
-    if "youtube_url" not in existing_columns:
-        statements.append("ALTER TABLE songs ADD COLUMN youtube_url VARCHAR")
-    if "lyrics_markdown" not in existing_columns:
-        statements.append("ALTER TABLE songs ADD COLUMN lyrics_markdown TEXT")
+    statements = [
+        f"ALTER TABLE songs ADD COLUMN {name} {sql_type}"
+        for name, sql_type in SONG_EXTRA_COLUMNS.items()
+        if name not in existing_columns
+    ]
 
     if not statements:
         return
@@ -87,6 +145,11 @@ def ensure_song_columns() -> None:
 class Song(SongCreate):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("chord_chart_pdf_url")
+    def _sign_pdf(self, value: Optional[str]) -> Optional[str]:
+        # Al mostrarla, el PDF propio sale firmado para abrirlo sin token (iframe, pestaña nueva).
+        return signed_pdf_url(value)
 
 
 class RepertoireCreate(BaseModel):
@@ -216,27 +279,20 @@ def delete_repertoires_for_event(db, event_id: int):
 
 
 def reconcile_repertoires_with_events(db):
-    try:
-        with request.urlopen(f"{EVENTS_SERVICE_URL}/events", timeout=10) as response:
-            events = json.loads(response.read().decode())
-        with request.urlopen(f"{EVENTS_SERVICE_URL}/event-schedules", timeout=10) as response:
-            schedules = json.loads(response.read().decode())
-    except (error.URLError, error.HTTPError, json.JSONDecodeError):
-        return
+    """Elimina los setlists de eventos que ya no existen o que no tienen cronograma de alabanza.
 
-    existing_event_ids = {event["id"] for event in events if "id" in event}
-    visible_event_ids = {
-        schedule["event_id"]
-        for schedule in schedules
-        if schedule.get("event_id") in existing_event_ids
-        and isinstance(schedule.get("tipo"), str)
-        and (
-            schedule["tipo"].strip().lower() == "worship"
-            or "alabanza" in schedule["tipo"].lower()
-            or "adoracion" in schedule["tipo"].lower()
-            or "adoración" in schedule["tipo"].lower()
-        )
-    }
+    Consulta directa al módulo de eventos (antes era HTTP a otro microservicio, que en el
+    monolito fallaba en silencio y nunca limpiaba nada). Import diferido para evitar un ciclo.
+    """
+    from app.modules.events import router as events
+
+    with SessionLocal() as events_db:
+        existing_event_ids = {event_id for (event_id,) in events_db.query(events.EventModel.id).all()}
+        visible_event_ids = {
+            schedule.event_id
+            for schedule in events_db.query(events.EventScheduleModel).all()
+            if schedule.event_id in existing_event_ids and events.is_worship_timeline_type(schedule.tipo)
+        }
 
     repertoire_event_ids = [event_id for (event_id,) in db.query(RepertoireModel.event_id).distinct().all()]
     for event_id in repertoire_event_ids:
@@ -249,10 +305,16 @@ def health():
     return {"status": "ok", "service": "music"}
 
 
-@router.get("/songs")
-def list_songs():
+@router.get("/songs", response_model=list[Song])
+def list_songs(status: Optional[SongStatus] = None, tag: Optional[SongTag] = None):
     with SessionLocal() as db:
-        return db.query(SongModel).all()
+        query = db.query(SongModel)
+        if status is not None:
+            query = query.filter(SongModel.status == status)
+        songs = query.all()
+        if tag is not None:
+            songs = [song for song in songs if tag in song.tags]
+        return songs
 
 
 @router.post("/songs", response_model=Song)
@@ -260,7 +322,7 @@ def create_song(payload: SongCreate):
     with SessionLocal() as db:
         existing = db.query(SongModel).filter(func.lower(SongModel.name) == payload.name.lower()).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Song already exists")
+            raise HTTPException(status_code=400, detail="Ya existe una canción con ese nombre.")
         song = SongModel(**payload.dict())
         db.add(song)
         db.commit()
@@ -273,7 +335,7 @@ def get_song(song_id: int):
     with SessionLocal() as db:
         song = db.get(SongModel, song_id)
         if not song:
-            raise HTTPException(status_code=404, detail="Song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no existe.")
         return song
 
 
@@ -282,10 +344,10 @@ def update_song(song_id: int, payload: SongCreate):
     with SessionLocal() as db:
         song = db.get(SongModel, song_id)
         if not song:
-            raise HTTPException(status_code=404, detail="Song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no existe.")
         existing = db.query(SongModel).filter(func.lower(SongModel.name) == payload.name.lower()).first()
         if existing and existing.id != song_id:
-            raise HTTPException(status_code=400, detail="Song already exists")
+            raise HTTPException(status_code=400, detail="Ya existe una canción con ese nombre.")
         for key, value in payload.dict().items():
             setattr(song, key, value)
         db.commit()
@@ -298,7 +360,7 @@ def delete_song(song_id: int):
     with SessionLocal() as db:
         song = db.get(SongModel, song_id)
         if not song:
-            raise HTTPException(status_code=404, detail="Song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no existe.")
 
         linked_items = db.query(RepertoireSongModel).filter_by(song_id=song_id).all()
         removed_from_repertoires = 0
@@ -341,7 +403,7 @@ def get_repertoire(repertoire_id: int):
     with SessionLocal() as db:
         repertoire = db.get(RepertoireModel, repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         return repertoire
 
 
@@ -350,7 +412,7 @@ def update_repertoire(repertoire_id: int, payload: RepertoireCreate):
     with SessionLocal() as db:
         repertoire = db.get(RepertoireModel, repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         for key, value in payload.dict().items():
             setattr(repertoire, key, value)
         db.commit()
@@ -363,7 +425,7 @@ def delete_repertoire(repertoire_id: int):
     with SessionLocal() as db:
         repertoire = db.get(RepertoireModel, repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         delete_repertoire_and_songs(db, repertoire)
         db.commit()
         return {"deleted": True, "id": repertoire_id}
@@ -388,17 +450,17 @@ def create_repertoire_song(payload: RepertoireSongCreate):
     with SessionLocal() as db:
         repertoire = db.get(RepertoireModel, payload.repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         song = db.get(SongModel, payload.song_id)
         if not song:
-            raise HTTPException(status_code=404, detail="Song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no existe.")
         existing = (
             db.query(RepertoireSongModel)
             .filter_by(repertoire_id=payload.repertoire_id, song_id=payload.song_id)
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Song already in repertoire")
+            raise HTTPException(status_code=400, detail="Esa canción ya está en el setlist.")
 
         next_order = payload.orden
         if next_order is None:
@@ -427,7 +489,7 @@ def get_repertoire_song(item_id: int):
     with SessionLocal() as db:
         item = db.get(RepertoireSongModel, item_id)
         if not item:
-            raise HTTPException(status_code=404, detail="Repertoire song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no está en el setlist.")
         return item
 
 
@@ -436,20 +498,20 @@ def update_repertoire_song(item_id: int, payload: RepertoireSongCreate):
     with SessionLocal() as db:
         item = db.get(RepertoireSongModel, item_id)
         if not item:
-            raise HTTPException(status_code=404, detail="Repertoire song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no está en el setlist.")
         repertoire = db.get(RepertoireModel, payload.repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         song = db.get(SongModel, payload.song_id)
         if not song:
-            raise HTTPException(status_code=404, detail="Song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no existe.")
         existing = (
             db.query(RepertoireSongModel)
             .filter_by(repertoire_id=payload.repertoire_id, song_id=payload.song_id)
             .first()
         )
         if existing and existing.id != item_id:
-            raise HTTPException(status_code=400, detail="Song already in repertoire")
+            raise HTTPException(status_code=400, detail="Esa canción ya está en el setlist.")
         for key, value in payload.dict().items():
             setattr(item, key, value)
         db.commit()
@@ -461,11 +523,11 @@ def update_repertoire_song(item_id: int, payload: RepertoireSongCreate):
 def reorder_repertoire_songs(repertoire_id: int, payload: RepertoireSongsReorder):
     with SessionLocal() as db:
         if payload.repertoire_id != repertoire_id:
-            raise HTTPException(status_code=400, detail="repertoire_id mismatch between path and body")
+            raise HTTPException(status_code=400, detail="El setlist indicado no coincide.")
 
         repertoire = db.get(RepertoireModel, repertoire_id)
         if not repertoire:
-            raise HTTPException(status_code=404, detail="Repertoire not found")
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
 
         items = (
             db.query(RepertoireSongModel)
@@ -480,16 +542,16 @@ def reorder_repertoire_songs(repertoire_id: int, payload: RepertoireSongsReorder
         if len(incoming_ids) != len(existing_ids):
             raise HTTPException(
                 status_code=400,
-                detail="ordered_item_ids must contain all repertoire song ids exactly once",
+                detail="El nuevo orden debe incluir cada canción del setlist una sola vez.",
             )
 
         if len(set(incoming_ids)) != len(incoming_ids):
-            raise HTTPException(status_code=400, detail="ordered_item_ids contains duplicates")
+            raise HTTPException(status_code=400, detail="El nuevo orden repite canciones.")
 
         if set(incoming_ids) != existing_ids:
             raise HTTPException(
                 status_code=400,
-                detail="ordered_item_ids does not match repertoire songs",
+                detail="El nuevo orden no coincide con las canciones del setlist.",
             )
 
         item_by_id = {item.id: item for item in items}
@@ -510,7 +572,7 @@ def normalize_repertoire_songs(payload: RepertoireSongsNormalize):
         if payload.repertoire_id is not None:
             repertoire = db.get(RepertoireModel, payload.repertoire_id)
             if not repertoire:
-                raise HTTPException(status_code=404, detail="Repertoire not found")
+                raise HTTPException(status_code=404, detail="Ese setlist no existe.")
             renumber_repertoire_songs(db, payload.repertoire_id)
             db.commit()
             return {
@@ -533,7 +595,7 @@ def delete_repertoire_song(item_id: int):
     with SessionLocal() as db:
         item = db.get(RepertoireSongModel, item_id)
         if not item:
-            raise HTTPException(status_code=404, detail="Repertoire song not found")
+            raise HTTPException(status_code=404, detail="Esa canción no está en el setlist.")
         repertoire_id = item.repertoire_id
         db.delete(item)
         renumber_repertoire_songs(db, repertoire_id)
