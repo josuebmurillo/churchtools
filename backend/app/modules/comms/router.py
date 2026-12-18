@@ -67,6 +67,28 @@ class Notification(NotificationCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+AUDIENCES = ("all", "members", "volunteers", "leaders", "ministry", "team")
+
+
+def validate_audience(payload) -> None:
+    """A quién va el comunicado. Con ministerio o equipo hace falta indicar cuál y que exista."""
+    from app.modules.ministries import router as ministries
+
+    if payload.audience not in AUDIENCES:
+        raise HTTPException(
+            status_code=400,
+            detail="Elige a quién va: todos, miembros, voluntarios, líderes, un ministerio o un equipo.",
+        )
+    with SessionLocal() as db:
+        if payload.audience == "ministry" and not (
+            payload.ministry_id and db.get(ministries.MinistryModel, payload.ministry_id)
+        ):
+            raise HTTPException(status_code=400, detail="Elige el ministerio al que va el comunicado.")
+        team = db.get(ministries.TeamModel, payload.team_id) if payload.team_id else None
+        if payload.audience == "team" and not team:
+            raise HTTPException(status_code=400, detail="Elige el equipo al que va el comunicado.")
+
+
 @router.get("/health")
 def health():
     return {"status": "ok", "service": "comms"}
@@ -83,6 +105,7 @@ def create_announcement(payload: AnnouncementCreate):
     with SessionLocal() as db:
         if not payload.title.strip() or not payload.content.strip():
             raise HTTPException(status_code=400, detail="El título y el contenido son obligatorios.")
+        validate_audience(payload)
         announcement = AnnouncementModel(**payload.dict())
         db.add(announcement)
         db.commit()
@@ -107,6 +130,7 @@ def update_announcement(announcement_id: int, payload: AnnouncementCreate):
             raise HTTPException(status_code=404, detail="Ese anuncio no existe.")
         if not payload.title.strip() or not payload.content.strip():
             raise HTTPException(status_code=400, detail="El título y el contenido son obligatorios.")
+        validate_audience(payload)
         for key, value in payload.dict().items():
             setattr(announcement, key, value)
         db.commit()
@@ -138,6 +162,7 @@ def create_notification(payload: NotificationCreate):
             raise HTTPException(status_code=400, detail="Indica la fecha de envío.")
         if not payload.title.strip() or not payload.content.strip():
             raise HTTPException(status_code=400, detail="El título y el contenido son obligatorios.")
+        validate_audience(payload)
         notification = NotificationModel(**payload.dict())
         db.add(notification)
         db.commit()
@@ -164,6 +189,7 @@ def update_notification(notification_id: int, payload: NotificationCreate):
             raise HTTPException(status_code=400, detail="Indica la fecha de envío.")
         if not payload.title.strip() or not payload.content.strip():
             raise HTTPException(status_code=400, detail="El título y el contenido son obligatorios.")
+        validate_audience(payload)
         for key, value in payload.dict().items():
             setattr(notification, key, value)
         db.commit()
