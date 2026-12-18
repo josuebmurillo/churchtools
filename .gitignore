@@ -32,3 +32,6 @@ data/
 .idea/
 .DS_Store
 *.code-workspace
+
+# Respaldos de la base (scripts/backup_db.sh)
+backups/
