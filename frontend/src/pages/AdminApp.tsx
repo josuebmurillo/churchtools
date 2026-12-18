@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import ErrorBoundary from '../components/ErrorBoundary'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -15,17 +16,26 @@ import AdminHeader from '../components/AdminHeader'
 import AdminSidebar, { type AdminSection } from '../components/AdminSidebar'
 import AdminUsersPanel from '../components/AdminUsersPanel'
 import VendorsPanel from '../components/VendorsPanel'
+import VolunteerShiftsPanel from '../components/VolunteerShiftsPanel'
 import CalendarPanel from '../components/CalendarPanel'
 import ConsejeriaPanel from '../components/ConsejeriaPanel'
 import DashboardSummary from '../components/DashboardSummary'
 import MapPanel from '../components/MapPanel'
 import MinistriesPanel from '../components/MinistriesPanel'
 import MetricsPanel from '../components/MetricsPanel'
+import MyAgenda from '../components/MyAgenda'
 import Panel from '../components/Panel'
 import TrackingPanel from '../components/TrackingPanel'
 import { useApiData } from '../hooks/useApiData'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
-import { buildCalendarDays, buildCalendarItemsByDate } from '../utils/calendar'
+import {
+  buildCalendarDays,
+  buildCalendarItemsByDate,
+  findReservationConflict,
+  timeOf,
+  timelineSpanOf,
+  toLocalDateKey,
+} from '../utils/calendar'
 import {
   buildAgePyramid,
   buildGenderDoughnut,
@@ -37,6 +47,7 @@ import type {
   Consejeria,
   DiscipleshipCourse,
   Event,
+  EventAudience,
   EventSchedule,
   AttendanceReport,
   AttendanceSnapshot,
@@ -70,6 +81,34 @@ type AdminAppProps = {
 }
 
 const MILLISECONDS_PER_YEAR = 31557600000
+
+const normalizeGender = (value: string | null | undefined): 'Masculino' | 'Femenino' | 'Otros' => {
+  const v = (value ?? '').trim().toLowerCase()
+  if (['m', 'masculino', 'hombre', 'male'].includes(v)) return 'Masculino'
+  if (['f', 'femenino', 'mujer', 'female'].includes(v)) return 'Femenino'
+  return 'Otros'
+}
+
+const MARITAL_LABELS: Record<string, string> = {
+  soltero: 'Soltero/a',
+  soltera: 'Soltero/a',
+  casado: 'Casado/a',
+  casada: 'Casado/a',
+  union_libre: 'Unión libre',
+  'union libre': 'Unión libre',
+  divorciado: 'Divorciado/a',
+  divorciada: 'Divorciado/a',
+  viudo: 'Viudo/a',
+  viuda: 'Viudo/a',
+  separado: 'Separado/a',
+  separada: 'Separado/a',
+}
+
+const maritalLabel = (value: string | null | undefined): string => {
+  const v = (value ?? '').trim()
+  if (!v) return 'No especificado'
+  return MARITAL_LABELS[v.toLowerCase()] ?? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
+}
 
 const calculateAge = (birthDate: string | null | undefined, referenceNowMs: number) => {
   if (!birthDate) return null
@@ -171,6 +210,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     schedule: '',
     is_worship: false,
     timeline_blocks: '',
+    audience: 'general' as EventAudience,
+    team_id: '',
   })
   const [calendarReservationForm, setCalendarReservationForm] = useState({
     id: '',
@@ -197,13 +238,15 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     id: '',
     solicitante_person_id: '',
     consejero_person_id: '',
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: toLocalDateKey(new Date()),
     motivo: '',
     observaciones: '',
     estado: 'abierta',
   })
   const currentUser = getAuthUser()
-  const allowedSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
+  const moduleSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
+  // "Mi agenda" no pide permiso: cada persona ve sus propias invitaciones.
+  const allowedSections: AdminSection[] = [...moduleSections, 'agenda']
   const [activeSection, setActiveSection] = useState<AdminSection>(allowedSections[0] ?? 'resumen')
   const handleSectionChange = (section: AdminSection) => {
     if (allowedSections.includes(section)) {
@@ -375,9 +418,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       return {
         name: person.name,
         status: person.status ?? '—',
-        gender: person.gender ?? '—',
+        gender: person.gender ? (normalizeGender(person.gender) === 'Otros' ? person.gender : normalizeGender(person.gender)) : '—',
         age: age && age > 0 ? age : '—',
-        marital_status: person.marital_status ?? '—',
+        marital_status: person.marital_status ? maritalLabel(person.marital_status) : '—',
         phone: person.phone ?? '—',
         email: person.email ?? '—',
         ministry: ministriesLabel || 'Sin ministerio asignado',
@@ -425,7 +468,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     }
 
     people.data.forEach((person) => {
-      const gender = person.gender ?? 'Otros'
+      // Normaliza: los datos guardan "masculino", "Masculino", "M", etc.
+      const gender = normalizeGender(person.gender)
       if (gender === 'Masculino') {
         genderCounts.Masculino += 1
       } else if (gender === 'Femenino') {
@@ -434,7 +478,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         genderCounts.Otros += 1
       }
 
-      const marital = person.marital_status ?? 'No especificado'
+      const marital = maritalLabel(person.marital_status)
       maritalCounts.set(marital, (maritalCounts.get(marital) ?? 0) + 1)
 
       if (!person.birth_date) {
@@ -552,28 +596,41 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     return map
   }, [reservations.data])
 
+  // Resumen: solo lo que todavía se puede atender (de hoy en adelante).
+  const todayKey = toLocalDateKey(new Date())
   const upcomingEvents = useMemo(() => {
-    const todayKey = new Date().toISOString().split('T')[0]
+    const limit = new Date()
+    limit.setDate(limit.getDate() + 7)
+    const limitKey = toLocalDateKey(limit)
     return events.data
-      .filter((event) => event.date && event.date >= todayKey)
+      .filter((event) => {
+        const day = (event.date ?? '').split('T')[0]
+        return day >= todayKey && day <= limitKey
+      })
       .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
-      .slice(0, 5)
-  }, [events.data])
+  }, [events.data, todayKey])
 
   const pendingReservations = useMemo(
     () =>
-      reservations.data.filter(
-        (reservation) => (reservation.estado ?? '').toLowerCase() === 'pendiente'
-      ),
-    [reservations.data]
+      reservations.data
+        .filter(
+          (reservation) =>
+            (reservation.estado ?? '').toLowerCase() === 'pendiente' &&
+            (reservation.inicio ?? '').split('T')[0] >= todayKey
+        )
+        .sort((a, b) => (a.inicio ?? '').localeCompare(b.inicio ?? '')),
+    [reservations.data, todayKey]
   )
 
   const eventsWithoutReservation = useMemo(() => {
     const reservedEventIds = new Set(
       reservations.data.map((reservation) => reservation.event_id).filter(Boolean) as number[]
     )
-    return events.data.filter((event) => !reservedEventIds.has(event.id)).slice(0, 5)
-  }, [events.data, reservations.data])
+    return events.data
+      .filter((event) => !reservedEventIds.has(event.id) && (event.date ?? '').split('T')[0] >= todayKey)
+      .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
+      .slice(0, 5)
+  }, [events.data, reservations.data, todayKey])
 
   const participationChart = useMemo(
     () => buildAttendanceChart(attendanceHistory.data),
@@ -632,7 +689,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         id: '',
         solicitante_person_id: '',
         consejero_person_id: '',
-        fecha: new Date().toISOString().slice(0, 10),
+        fecha: toLocalDateKey(new Date()),
         motivo: '',
         observaciones: '',
         estado: 'abierta',
@@ -663,7 +720,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       id: '',
       solicitante_person_id: '',
       consejero_person_id: '',
-      fecha: new Date().toISOString().slice(0, 10),
+      fecha: toLocalDateKey(new Date()),
       motivo: '',
       observaciones: '',
       estado: 'abierta',
@@ -797,6 +854,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       schedule: '',
       is_worship: false,
       timeline_blocks: '',
+      audience: 'general',
+      team_id: '',
     })
     setCalendarReservationForm({
       id: '',
@@ -825,12 +884,61 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         return
       }
 
+      if (!calendarEventForm.date) {
+        setActionStatus('Elige la fecha del evento')
+        return
+      }
+
+      // Horario de la reserva: el que se escribió, o el que cubre el cronograma.
+      const timelineSpan = timelineSpanOf(calendarEventForm.timeline_blocks)
+      const reservationStart = reservationStartTime || timelineSpan?.start || ''
+      const reservationEnd = reservationEndTime || timelineSpan?.end || ''
+      if (!reservationStart || !reservationEnd) {
+        setActionStatus('Indica el horario: agrega bloques al cronograma o escribe inicio y fin de la reserva')
+        return
+      }
+      if (reservationStart >= reservationEnd) {
+        setActionStatus('La hora de inicio de la reserva debe ser antes de la hora de fin')
+        return
+      }
+
+      const currentEventId = calendarEventForm.id ? Number(calendarEventForm.id) : null
+      // Un evento, una reserva: si el evento ya tiene una y no se cargó, se actualiza esa en vez de crear otra.
+      const reservationId =
+        (calendarReservationForm.id ? Number(calendarReservationForm.id) : null) ??
+        (currentEventId
+          ? reservations.data.find((item) => item.event_id === currentEventId)?.id ?? null
+          : null)
+
+      const conflict = findReservationConflict(
+        reservations.data,
+        Number(calendarReservationForm.facility_id),
+        calendarEventForm.date,
+        reservationStart,
+        reservationEnd,
+        reservationId ?? undefined
+      )
+      if (conflict) {
+        const facilityName = facilitiesById.get(conflict.facility_id)?.name ?? 'El espacio'
+        const otherEvent = conflict.event_id ? eventsById.get(conflict.event_id)?.name : undefined
+        setActionStatus(
+          `${facilityName} ya está reservado de ${timeOf(conflict.inicio)} a ${timeOf(conflict.fin)}${otherEvent ? ` para «${otherEvent}»` : ''}. Elige otro espacio u horario.`
+        )
+        return
+      }
+
+      // La fecha del evento guarda también la hora de inicio (la usan el calendario y la app de músicos).
+      const originalTime = currentEventId ? timeOf(eventsById.get(currentEventId)?.date) : ''
+      const eventStartTime = timelineSpan?.start || originalTime || reservationStart
+
       const eventPayload = {
         name: calendarEventForm.name,
-        date: calendarEventForm.date || null,
+        date: `${calendarEventForm.date}T${eventStartTime}:00`,
         ministry_id: calendarEventForm.ministry_id ? Number(calendarEventForm.ministry_id) : null,
         schedule: calendarEventForm.schedule || null,
         is_worship: calendarEventForm.is_worship,
+        audience: calendarEventForm.audience,
+        team_id: calendarEventForm.audience === 'team' && calendarEventForm.team_id ? Number(calendarEventForm.team_id) : null,
       }
 
       let eventId = calendarEventForm.id ? Number(calendarEventForm.id) : null
@@ -924,17 +1032,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         })
       }
 
-      const reservationDate =
-        calendarEventForm.date ||
-        calendarReservationForm.inicio?.split('T')[0] ||
-        calendarReservationForm.fin?.split('T')[0] ||
-        ''
-      if (!reservationDate) {
-        setActionStatus('Selecciona la fecha del evento para la reserva')
-        return
-      }
-      const inicio = reservationStartTime ? `${reservationDate}T${reservationStartTime}` : null
-      const fin = reservationEndTime ? `${reservationDate}T${reservationEndTime}` : null
+      const reservationDate = calendarEventForm.date
+      const inicio = `${reservationDate}T${reservationStart}`
+      const fin = `${reservationDate}T${reservationEnd}`
 
       const reservationPayload = {
         facility_id: Number(calendarReservationForm.facility_id),
@@ -947,8 +1047,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         estado: calendarReservationForm.estado || null,
       }
 
-      if (calendarReservationForm.id) {
-        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), {
+      if (reservationId) {
+        await fetchJson(buildUrl('calendar', `/reservations/${reservationId}`), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reservationPayload),
@@ -994,9 +1094,10 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
   const handleCalendarDayClick = (date: string) => {
     setCalendarEventForm((prev) => ({ ...prev, date, timeline_blocks: prev.timeline_blocks ?? '' }))
-    setCalendarReservationForm((prev) => ({ ...prev, inicio: `${date}T09:00`, fin: `${date}T11:00` }))
-    setReservationStartTime('09:00')
-    setReservationEndTime('11:00')
+    // Sin horario fijo: la reserva toma el horario del cronograma salvo que se indique otro.
+    setCalendarReservationForm((prev) => ({ ...prev, inicio: '', fin: '' }))
+    setReservationStartTime('')
+    setReservationEndTime('')
   }
 
   const handleCreateTeam = async (event: FormEvent<HTMLFormElement>, ministryId?: number) => {
@@ -1086,12 +1187,13 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       <main className="main">
           <AdminHeader />
 
-        {allowedSections.length === 0 && (
+        {moduleSections.length === 0 && (
           <Panel title="Sin acceso" subtitle="Tu usuario no tiene módulos asignados en Administración.">
             Solicita a un administrador que te asigne permisos para esta vista.
           </Panel>
         )}
 
+        <ErrorBoundary scope="section" resetKey={activeSection}>
         {allowedSections.includes('resumen') && activeSection === 'resumen' && (
           <DashboardSummary
             ministriesCount={ministries.data.length}
@@ -1236,6 +1338,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             responsableName={responsableName}
             setResponsableName={setResponsableName}
             ministries={ministries.data}
+            teams={teams.data}
             facilities={facilities.data}
             people={people.data}
             serverPeople={serverPeople}
@@ -1286,6 +1389,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         )}
 
         {allowedSections.includes('proveedores') && activeSection === 'proveedores' && <VendorsPanel />}
+        {allowedSections.includes('voluntarios') && activeSection === 'voluntarios' && <VolunteerShiftsPanel />}
+        {activeSection === 'agenda' && <MyAgenda />}
+        </ErrorBoundary>
       </main>
     </div>
   )

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import ErrorBoundary from '../components/ErrorBoundary'
 import { getPlatform, isMobile } from '../utils/platform'
 import { useQuery } from '@tanstack/react-query'
 import { useStemStore } from '../store/stemStore'
@@ -6,16 +7,40 @@ import type { StemState } from '../store/stemStore'
 import WaveSurfer from 'wavesurfer.js'
 // import StemWaveform, { type SectionMarker as StemSectionMarker } from '../components/StemWaveform'
 import Panel from '../components/Panel'
+import ModalPortal from '../components/ModalPortal'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
+import MusicAvailability from '../components/MusicAvailability'
+import BandSchedulePlanner from '../components/BandSchedulePlanner'
 import { useApiData } from '../hooks/useApiData'
-import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
-import type { Event, EventSchedule, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
-import { buildCalendarDays } from '../utils/calendar'
+import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail } from '../services/api'
+import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
+import {
+  buildCalendarDays,
+  dateKeyOf,
+  formatShortDate,
+  relativeDayLabel,
+  toLocalDateKey,
+} from '../utils/calendar'
+import {
+  SONG_STATUSES,
+  SONG_STATUS_LABELS,
+  SONG_TAGS,
+  SONG_TAG_LABELS,
+  isSongStatus,
+  songTagsOf,
+  type SongStatus,
+  type SongTag,
+} from '../utils/songStatus'
+import SongLibrary from '../components/SongLibrary'
 
 type MusicAppProps = {
   onLogout: () => void
 }
+
+/** Día del culto: la fecha del evento o, si no tiene, la del cronograma. */
+const eventDateKey = (item: { date: string; schedule: EventSchedule }) =>
+  dateKeyOf(item.date) || dateKeyOf(item.schedule.inicio)
 
 type StemMixerConfig = {
   volume: number
@@ -82,6 +107,29 @@ type PlaybackTuning = {
 
 const EMPTY_WAVEFORM_BARS = Array.from({ length: WAVEFORM_BINS }, () => 0.1)
 
+// El PUT de canciones reemplaza todos los campos: el formulario debe llevarlos todos
+// (aunque no se editen) para no borrar datos del repertorio al guardar.
+const EMPTY_SONG_FORM = {
+  id: '',
+  name: '',
+  author: '',
+  bpm: '',
+  key: '',
+  pdf: '',
+  youtube: '',
+  lyrics: '',
+  status: '' as SongStatus | '',
+  tags: [] as SongTag[],
+  versionArtist: '',
+  category: '',
+  genre: '',
+  serviceSection: '',
+  originalYear: '',
+  versionYear: '',
+  notes: '',
+}
+
+
 const MusicApp = ({ onLogout }: MusicAppProps) => {
   // Estados y setters para mixer y stems
   const [stemMixerConfig, setStemMixerConfig] = useState<Record<number, StemMixerConfig>>({});
@@ -105,7 +153,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     url: string;
     media_url?: string;
     format: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 
   const { data: multitrackStems = [] } = useQuery<MultitrackStem[]>({
@@ -113,6 +161,15 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     queryFn: () => fetchJson(buildUrl('multitracks', '/stems')),
     staleTime: 1000 * 60,
   });
+
+  // Mientras suenan las multipistas la sesión se mantiene viva (ver services/session.ts).
+  useEffect(() => {
+    const flags = window as unknown as { __churchAudioPlaying?: boolean };
+    flags.__churchAudioPlaying = mixerPlaying;
+    return () => {
+      flags.__churchAudioPlaying = false;
+    };
+  }, [mixerPlaying]);
 
   // Guardar stems en zustand store
   const setStems = useStemStore((state: StemState) => state.setStems);
@@ -144,7 +201,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         const container = document.getElementById(`waveform-${stem.id}`);
         if (container) {
           // Ajustar opciones según plataforma
-          let wsOptions: any = {
+          const wsOptions: Parameters<typeof WaveSurfer.create>[0] = {
             container,
             waveColor: '#a0aec0',
             progressColor: '#3182ce',
@@ -172,16 +229,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const repertoires = useApiData<Repertoire[]>(buildUrl('music', '/repertoires'), [])
   const repertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [])
 
-  const [songForm, setSongForm] = useState({
-    id: '',
-    name: '',
-    author: '',
-    bpm: '',
-    key: '',
-    pdf: '',
-    youtube: '',
-    lyrics: '',
-  })
+  const [songForm, setSongForm] = useState(EMPTY_SONG_FORM)
   const [uploadingPdf, setUploadingPdf] = useState(false)
   const [savingSong, setSavingSong] = useState(false)
   const [setlistForm, setSetlistForm] = useState({
@@ -189,7 +237,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     tonalidad_override: '',
     bpm_override: '',
   })
-  const [songSearch, setSongSearch] = useState('')
   const [showSongEditor, setShowSongEditor] = useState(false)
   const [fullScreenPdfUrl, setFullScreenPdfUrl] = useState<string | null>(null)
   const [mediaThumbnailsBySongId, setMediaThumbnailsBySongId] = useState<Record<number, string>>({})
@@ -208,6 +255,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [guideAudioBySongId, setGuideAudioBySongId] = useState<Record<number, MultitrackGuideAudio | null>>({})
   const [analysisStatusBySongId, setAnalysisStatusBySongId] = useState<Record<number, MultitrackAnalysisStatus | null>>({})
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null)
+  const [showPastRehearsals, setShowPastRehearsals] = useState(false)
   const [focusedSongId, setFocusedSongId] = useState<number | null>(null)
   const [libraryPracticeSongId, setLibraryPracticeSongId] = useState<number | null>(null)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('event')
@@ -736,7 +784,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }
 
     rehearsalCards.forEach((item) => {
-      const dateKey = item.date || item.schedule.inicio?.split('T')[0] || ''
+      // La clave del calendario es solo el día (YYYY-MM-DD); event.date trae también la hora.
+      const dateKey = eventDateKey(item)
       if (!dateKey) return
       addItem(dateKey, {
         id: `worship-calendar-${item.schedule.id}`,
@@ -752,15 +801,27 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return map
   }, [rehearsalCards])
 
+  const todayKey = toLocalDateKey(new Date())
+  const upcomingRehearsalCards = useMemo(
+    () => rehearsalCards.filter((item) => eventDateKey(item) >= todayKey),
+    [rehearsalCards, todayKey]
+  )
+  const pastRehearsalCards = useMemo(
+    () => rehearsalCards.filter((item) => eventDateKey(item) < todayKey).reverse(),
+    [rehearsalCards, todayKey]
+  )
+
   useEffect(() => {
     if (rehearsalCards.length === 0) {
       setSelectedEventId(null)
       return
     }
     if (!selectedEventId || !rehearsalCards.some((item) => item.schedule.event_id === selectedEventId)) {
-      setSelectedEventId(rehearsalCards[0].schedule.event_id)
+      // Por defecto, el próximo culto (no el más antiguo).
+      const next = upcomingRehearsalCards[0] ?? rehearsalCards[rehearsalCards.length - 1]
+      setSelectedEventId(next.schedule.event_id)
     }
-  }, [rehearsalCards, selectedEventId])
+  }, [rehearsalCards, upcomingRehearsalCards, selectedEventId])
 
   const selectedRehearsal = useMemo(() => {
     if (!selectedEventId) return rehearsalCards[0] ?? null
@@ -776,8 +837,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }, [songs.data])
 
   const stemsBySongId = useMemo(() => {
-    const map = new Map<number, any[]>()
-    multitrackStems.forEach((stem: any) => {
+    // Los stems llegan con la forma de la API (types/index); el tipo local solo describe la consulta.
+    const map = new Map<number, ApiMultitrackStem[]>()
+    multitrackStems.forEach((rawStem) => {
+      const stem = rawStem as unknown as ApiMultitrackStem
       const songId = typeof stem.song_id === 'number' ? stem.song_id : Number(stem.song_id)
       if (!Number.isFinite(songId)) return
       const current = map.get(songId) ?? []
@@ -821,31 +884,74 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return [...ordered, ...remaining]
   }, [selectedRepertoire, repertoireSongs.data, songsById, setlistOrderOverrideIds])
 
+  // Referencia al elegir canciones: los 4 repertorios anteriores al culto que se está armando
+  // (no a hoy). Al preparar el culto del domingo próximo se ven los 4 cultos previos a ese día.
+  const recentRepertoiresReferenceKey = selectedRehearsal ? eventDateKey(selectedRehearsal) || todayKey : todayKey
   const recentRepertoires = useMemo(() => {
-    return rehearsalCards
-      .filter((item) => item.repertoire)
+    const selectedEvent = selectedRehearsal?.schedule.event_id
+    const seen = new Set<number>()
+    return [...rehearsalCards]
+      .reverse()
+      .filter((item) => {
+        const key = eventDateKey(item)
+        if (!item.repertoire || item.schedule.event_id === selectedEvent || !key) return false
+        if (key >= recentRepertoiresReferenceKey || seen.has(item.repertoire.id)) return false
+        seen.add(item.repertoire.id)
+        return true
+      })
       .map((item) => {
         const repertoire = item.repertoire as Repertoire
         const songs = repertoireSongs.data
           .filter((song) => song.repertoire_id === repertoire.id)
           .sort((a, b) => (a.orden ?? 999) - (b.orden ?? 999))
-          .map((song) => songsById.get(song.song_id)?.name ?? `Canción #${song.song_id}`)
-
+          .map((song) => ({ id: song.song_id, name: songsById.get(song.song_id)?.name ?? `Canción #${song.song_id}` }))
         return {
           id: repertoire.id,
           eventId: repertoire.event_id,
           eventName: item.eventName,
-          date: item.date?.split('T')[0] ?? 'Sin fecha',
+          date: eventDateKey(item),
           songs,
         }
       })
-      .sort((a, b) => {
-        const dateOrder = b.date.localeCompare(a.date)
-        if (dateOrder !== 0) return dateOrder
-        return b.id - a.id
-      })
+      .filter((item) => item.songs.length > 0)
       .slice(0, 4)
-  }, [rehearsalCards, repertoireSongs.data, songsById])
+  }, [rehearsalCards, selectedRehearsal, recentRepertoiresReferenceKey, repertoireSongs.data, songsById])
+
+  // Por canción: en cuántos de esos 4 repertorios salió y cuándo fue la última vez.
+  const songRecency = useMemo(() => {
+    const map = new Map<number, { times: number; lastDate: string; lastEvent: string }>()
+    recentRepertoires.forEach((repertoire) => {
+      repertoire.songs.forEach((song) => {
+        const current = map.get(song.id)
+        if (current) {
+          current.times += 1
+        } else {
+          // recentRepertoires va del más reciente al más antiguo: la primera vez es la última que se cantó.
+          map.set(song.id, { times: 1, lastDate: repertoire.date, lastEvent: repertoire.eventName })
+        }
+      })
+    })
+    return map
+  }, [recentRepertoires])
+
+  // Selector de canciones del setlist: agrupado por estado (activas primero) y sin las que ya están.
+  const setlistSongOptionGroups = useMemo(() => {
+    const inSetlist = new Set(setlistEditorItems.map((item) => item.songId))
+    const order: Array<SongStatus | ''> = ['activa', 'en_implementacion', 'en_pausa', 'legado', 'archivada', '']
+    const groups = new Map<SongStatus | '', Song[]>(order.map((status) => [status, []]))
+    songs.data.forEach((song) => {
+      if (inSetlist.has(song.id)) return
+      const status = isSongStatus(song.status) ? song.status : ''
+      groups.get(status)?.push(song)
+    })
+    return order
+      .map((status) => ({
+        status,
+        label: status ? SONG_STATUS_LABELS[status] : 'Sin estado',
+        songs: (groups.get(status) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      }))
+      .filter((group) => group.songs.length > 0)
+  }, [songs.data, setlistEditorItems])
 
   const setlistSongs = useMemo(() => {
     return setlistEditorItems
@@ -953,7 +1059,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       return sortedStems
     }
     const guideFormat = guide.content_type?.includes('mpeg') ? 'mp3' : 'wav'
-    const guideStem: MultitrackStem = {
+    const guideStem: ApiMultitrackStem = {
       id: -(practiceSong.songId + GUIDE_SYNTHETIC_STEM_OFFSET),
       song_id: practiceSong.songId,
       stem_name: 'Guia',
@@ -968,11 +1074,11 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
   // Utilidad para filtrar stems activos (no error)
   function getActiveStems(): typeof currentSongStems {
-    return currentSongStems.filter((stem: any) => stemLoadStatusById[Number(stem.id)] !== 'error');
+    return currentSongStems.filter((stem) => stemLoadStatusById[Number(stem.id)] !== 'error');
   }
 
   const hasSoloEnabled = useMemo(
-    () => Object.values(stemMixerConfig ?? {}).some((item: any) => !!item && !!item.solo),
+    () => Object.values(stemMixerConfig ?? {}).some((item) => !!item && !!item.solo),
     [stemMixerConfig]
   )
 
@@ -1109,7 +1215,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadStructureMarkers = async () => {
       retries += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/structure`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/structure`))
         if (response.status === 404) {
           if (!cancelled) {
             setStructureMarkersBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -1164,7 +1270,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     const pollStatus = async () => {
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${uploadingSongId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${uploadingSongId}/analysis-status`))
         if (!response.ok) {
           throw new Error('No se pudo cargar estado de analisis')
         }
@@ -1204,7 +1310,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     const loadEditorStatus = async () => {
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${editingSongId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${editingSongId}/analysis-status`))
         if (response.status === 404) {
           if (!cancelled) {
             setAnalysisStatusBySongId((previous) => ({ ...previous, [editingSongId]: null }))
@@ -1307,7 +1413,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadStatus = async () => {
       polls += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (response.status === 404) {
           if (!cancelled) {
             setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -1365,7 +1471,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const loadGuideAudio = async () => {
       retries += 1
       try {
-        const response = await fetch(buildUrl('multitracks', `/songs/${songId}/guide`))
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/guide`))
         if (response.status === 404) {
           if (!cancelled) {
             setGuideAudioBySongId((previous) => ({ ...previous, [songId]: null }))
@@ -1726,9 +1832,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       Object.entries(activeBufferSourceRefs.current).forEach(([id, src]) => {
         try {
           src.stop();
-          if (window) window.console && window.console.log && window.console.log('Stopped buffer source for stem', id);
+          console.log('Stopped buffer source for stem', id)
         } catch (e) {
-          if (window) window.console && window.console.warn && window.console.warn('Error stopping buffer source', id, e);
+          console.warn('Error stopping buffer source', id, e)
         }
       });
       activeBufferSourceRefs.current = {};
@@ -2287,15 +2393,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return () => window.removeEventListener('keydown', handleKeydown)
   }, [activeSection, hasPreviousSong, hasNextSong, moveFocusedSong, showPracticeNavigation])
 
-  const filteredSongs = useMemo(() => {
-    const query = songSearch.trim().toLowerCase()
-    if (!query) return songs.data
-    return songs.data.filter((song) => {
-      const text = `${song.name} ${song.author ?? ''} ${song.key ?? ''}`.toLowerCase()
-      return text.includes(query)
-    })
-  }, [songs.data, songSearch])
-
   const uploadMultitrackArchive = async (songId: number, file: File) => {
     setUploadingMultitrackZip(true)
     setUploadingSongId(songId)
@@ -2318,17 +2415,17 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     formData.append('archive', file)
 
     try {
-      const response = await fetch(buildUrl('multitracks', '/upload'), {
+      const response = await authFetch(buildUrl('multitracks', '/upload'), {
         method: 'POST',
         body: formData,
       })
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error subiendo ZIP de multipistas')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudo subir el ZIP de multipistas.')
       }
       const payload = (await response.json()) as { total_stems?: number }
       try {
-        const statusResponse = await fetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
+        const statusResponse = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (statusResponse.ok) {
           const statusPayload = (await statusResponse.json()) as MultitrackAnalysisStatus
           setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: statusPayload }))
@@ -2348,7 +2445,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         return next
       })
       setActionStatus(
-        `Multipistas cargadas: ${payload.total_stems ?? 0} stem(s)`
+        `Multipista cargada: ${payload.total_stems ?? 0} ${(payload.total_stems ?? 0) === 1 ? 'pista' : 'pistas'}`
       )
     } finally {
       setUploadingMultitrackZip(false)
@@ -2391,6 +2488,15 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         chord_chart_pdf_url: songForm.pdf.trim() || null,
         youtube_url: normalizedMediaUrl,
         lyrics_markdown: songForm.lyrics.trim() || null,
+        status: songForm.status || null,
+        tags: songForm.tags,
+        version_artist: songForm.versionArtist.trim() || null,
+        category: songForm.category.trim() || null,
+        genre: songForm.genre.trim() || null,
+        service_section: songForm.serviceSection.trim() || null,
+        original_year: songForm.originalYear.trim() || null,
+        version_year: songForm.versionYear.trim() || null,
+        notes: songForm.notes.trim() || null,
       }
       let savedSong: Song
       if (songForm.id) {
@@ -2425,7 +2531,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         )
         setSongForm((previous) => ({ ...previous, id: String(savedSong.id) }))
       } else {
-        setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+        setSongForm(EMPTY_SONG_FORM)
         setMultitrackZipFile(null)
         setShowSongEditor(false)
         setActionStatus(songForm.id ? 'Canción actualizada' : 'Canción guardada')
@@ -2452,6 +2558,15 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       pdf: normalizeApiMediaUrl(song.chord_chart_pdf_url),
       youtube: song.youtube_url ?? '',
       lyrics: song.lyrics_markdown ?? '',
+      status: isSongStatus(song.status) ? song.status : '',
+      tags: songTagsOf(song.tags),
+      versionArtist: song.version_artist ?? '',
+      category: song.category ?? '',
+      genre: song.genre ?? '',
+      serviceSection: song.service_section ?? '',
+      originalYear: song.original_year ?? '',
+      versionYear: song.version_year ?? '',
+      notes: song.notes ?? '',
     })
     setUploadingSongId(song.id)
     setUploadStartedAtMs(null)
@@ -2461,7 +2576,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }
 
   const handleCancelEditSong = () => {
-    setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+    setSongForm(EMPTY_SONG_FORM)
     setMultitrackZipFile(null)
     setUploadingSongId(null)
     setUploadStartedAtMs(null)
@@ -2471,7 +2586,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }
 
   const handleOpenCreateSong = () => {
-    setSongForm({ id: '', name: '', author: '', bpm: '', key: '', pdf: '', youtube: '', lyrics: '' })
+    setSongForm({ ...EMPTY_SONG_FORM, status: 'activa' })
     setMultitrackZipFile(null)
     setUploadingSongId(null)
     setUploadStartedAtMs(null)
@@ -2483,7 +2598,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const handleDeleteSong = async (songId: number) => {
     setActionStatus(null)
     try {
-      await fetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
+      await authFetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
         method: 'DELETE',
       })
 
@@ -2521,7 +2636,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       const timeoutId = window.setTimeout(() => abortController.abort(), MULTITRACK_DELETE_TIMEOUT_MS)
       let response: Response
       try {
-        response = await fetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
+        response = await authFetch(buildUrl('multitracks', `/songs/${songId}/stems`), {
           method: 'DELETE',
           signal: abortController.signal,
         })
@@ -2531,7 +2646,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error eliminando multipistas')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudieron eliminar las multipistas.')
       }
 
       if (practiceSong?.songId === songId) {
@@ -2587,7 +2702,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       const formData = new FormData()
       formData.append('file', file)
 
-      const response = await fetch(buildUrl('pdfs', '/pdfs'), {
+      const response = await authFetch(buildUrl('pdfs', '/pdfs'), {
         method: 'POST',
         body: formData,
         signal: controller.signal,
@@ -2595,7 +2710,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error subiendo PDF')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudo subir el PDF.')
       }
 
       const payload = (await response.json()) as { url?: string }
@@ -3069,7 +3184,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               <h5>Multipista</h5>
               <small>
                 {practiceSong
-                  ? `Song ID ${practiceSong.songId} · ${currentSongStems.length} stem(s)`
+                  ? currentSongStems.length === 0
+                    ? 'Sin pistas'
+                    : `${currentSongStems.length} ${currentSongStems.length === 1 ? 'pista' : 'pistas'}`
                   : 'Selecciona una canción'}
               </small>
             </div>
@@ -3324,6 +3441,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
         {actionStatus && <div className="notice">{actionStatus}</div>}
 
+        <ErrorBoundary scope="section" resetKey={activeSection}>
         {allowedSections.includes('general') && activeSection === 'general' && (
           <section className="section-grid">
             <Panel
@@ -3332,22 +3450,56 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               className="module-panel--full"
             >
               {schedules.loading || events.loading ? (
-                <div className="table-row loading">Cargando ensayos...</div>
+                <div className="table-row loading">Cargando cultos...</div>
               ) : rehearsalCards.length === 0 ? (
-                <div className="table-row loading">No hay ensayos programados.</div>
+                <div className="music-empty-state">
+                  <strong>No hay cultos con Alabanza y Adoración</strong>
+                  <span>
+                    Cuando un evento tenga en su cronograma un bloque de tipo “Alabanza y Adoración”, aparecerá aquí con su
+                    setlist.
+                  </span>
+                </div>
               ) : (
+                <>
+                {upcomingRehearsalCards.length === 0 && (
+                  <div className="music-empty-state">
+                    <strong>No hay cultos próximos</strong>
+                    <span>Los cultos anteriores siguen disponibles abajo.</span>
+                  </div>
+                )}
                 <div className="music-rehearsal-grid">
-                  {rehearsalCards.map((item) => {
+                  {(showPastRehearsals
+                    ? [...upcomingRehearsalCards, ...pastRehearsalCards]
+                    : upcomingRehearsalCards.slice(0, 8)
+                  ).map((item) => {
                     const isActive = selectedRehearsal?.schedule.id === item.schedule.id
+                    const dayKey = eventDateKey(item)
+                    const relative = relativeDayLabel(dayKey, todayKey)
+                    const isPast = dayKey < todayKey
                     return (
                       <article
                         key={`rehearsal-card-${item.schedule.id}`}
-                        className={`music-rehearsal-card ${isActive ? 'active' : ''}`}
+                        className={`music-rehearsal-card ${isActive ? 'active' : ''} ${isPast ? 'is-past' : ''}`}
                       >
+                        <div className="music-rehearsal-card__date">
+                          <span className="music-rehearsal-card__day">{formatShortDate(dayKey)}</span>
+                          {relative && (
+                            <span className={`music-rehearsal-card__relative ${relative === 'Hoy' ? 'is-today' : ''}`}>
+                              {relative}
+                            </span>
+                          )}
+                        </div>
                         <strong>{item.eventName}</strong>
-                        <span>Fecha: {item.date || 'Sin fecha'}</span>
-                        <span>Horario: {item.startTime} - {item.endTime}</span>
-                        <span>Setlist: {item.songsCount} canciones</span>
+                        <span className="music-rehearsal-card__time">
+                          Alabanza {item.startTime} – {item.endTime}
+                        </span>
+                        <span
+                          className={`music-rehearsal-card__count ${item.songsCount === 0 ? 'is-empty' : ''}`}
+                        >
+                          {item.songsCount === 0
+                            ? 'Setlist sin canciones'
+                            : `${item.songsCount} ${item.songsCount === 1 ? 'canción' : 'canciones'} en el setlist`}
+                        </span>
                         <div className="music-library-actions">
                           <button
                             className="action-button ghost music-card-action"
@@ -3373,13 +3525,26 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                               handleSectionChange('setlist')
                             }}
                           >
-                            Editar setlist
+                            {item.songsCount === 0 ? 'Armar setlist' : 'Editar setlist'}
                           </button>
                         </div>
                       </article>
                     )
                   })}
                 </div>
+                {(pastRehearsalCards.length > 0 || upcomingRehearsalCards.length > 8) && (
+                  <button
+                    type="button"
+                    className="action-button ghost music-rehearsal-toggle"
+                    onClick={() => setShowPastRehearsals((value) => !value)}
+                    aria-expanded={showPastRehearsals}
+                  >
+                    {showPastRehearsals
+                      ? 'Mostrar solo los próximos'
+                      : `Ver todos (${upcomingRehearsalCards.length} próximos, ${pastRehearsalCards.length} anteriores)`}
+                  </button>
+                )}
+                </>
               )}
             </Panel>
 
@@ -3429,15 +3594,18 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       return <div key={`music-calendar-empty-${index}`} className="calendar-day calendar-day--empty" />
                     }
 
-                    const dateKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+                    const dateKey = toLocalDateKey(day)
                     const items = worshipCalendarItemsByDate.get(dateKey) ?? []
+                    const isToday = dateKey === todayKey
                     return (
-                      <div key={`music-calendar-day-${dateKey}`} className="calendar-day">
+                      <div
+                        key={`music-calendar-day-${dateKey}`}
+                        className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
+                        aria-current={isToday ? 'date' : undefined}
+                      >
                         <div className="calendar-day__header">{day.getDate()}</div>
                         <div className="calendar-day__events">
-                          {items.length === 0 ? (
-                            <span className="muted">Sin eventos</span>
-                          ) : (
+                          {items.length === 0 ? null : (
                             items.map((item) => (
                               <button
                                 key={item.id}
@@ -3475,58 +3643,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               subtitle="Gestiona el setlist desde este panel y elige aquí mismo el culto o evento."
               className="module-panel--full"
             >
-              <div className="music-setlist-recent-card" role="region" aria-label="Repertorios recientes">
-                <div className="music-setlist-recent-card__header">
-                  <div>
-                    <h4>Últimos 4 repertorios</h4>
-                    <p>Referencia rápida de repertorios recientes y sus canciones antes de editar.</p>
-                  </div>
-                </div>
-
-                {recentRepertoires.length === 0 ? (
-                  <div className="table-row loading">Aún no hay repertorios para mostrar.</div>
-                ) : (
-                  <div className="music-setlist-recent-table-wrap">
-                    <table className="music-setlist-recent-table">
-                      <thead>
-                        <tr>
-                          <th>Evento</th>
-                          <th>Fecha</th>
-                          <th>Canciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recentRepertoires.map((item) => (
-                          <tr key={`recent-repertoire-${item.id}`}>
-                            <td>
-                              <div className="music-setlist-recent-event">
-                                <strong>{item.eventName}</strong>
-                                <span>Repertorio #{item.id}</span>
-                              </div>
-                            </td>
-                            <td>{item.date}</td>
-                            <td>
-                              {item.songs.length === 0 ? (
-                                <span className="muted">Sin canciones</span>
-                              ) : (
-                                <div className="music-setlist-recent-songs">
-                                  {item.songs.map((songName, index) => (
-                                    <span key={`recent-repertoire-${item.id}-song-${index}`} className="music-setlist-recent-song-chip">
-                                      {index + 1}. {songName}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              <label className="field">
+              <label className="field music-setlist-event-picker">
                 Culto / Evento a editar
                 <select
                   className="input"
@@ -3541,14 +3658,30 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   {rehearsalCards.length === 0 ? (
                     <option value="">Sin eventos disponibles</option>
                   ) : (
-                    rehearsalCards.map((item) => (
-                      <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
-                        {item.eventName} · {item.date || 'Sin fecha'} · {item.startTime}
-                      </option>
-                    ))
+                    <>
+                      {upcomingRehearsalCards.length > 0 && (
+                        <optgroup label="Próximos">
+                          {upcomingRehearsalCards.map((item) => (
+                            <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
+                              {formatShortDate(eventDateKey(item))} · {item.eventName} · {item.startTime}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {pastRehearsalCards.length > 0 && (
+                        <optgroup label="Anteriores">
+                          {pastRehearsalCards.map((item) => (
+                            <option key={`setlist-event-${item.schedule.id}`} value={item.schedule.event_id}>
+                              {formatShortDate(eventDateKey(item))} · {item.eventName} · {item.startTime}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </>
                   )}
                 </select>
               </label>
+
 
               {!selectedRehearsal ? (
                 <div className="table-row loading">Selecciona un culto/evento para editar su setlist.</div>
@@ -3570,13 +3703,36 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                           required
                         >
                           <option value="">Selecciona canción</option>
-                          {songs.data.map((song) => (
-                            <option key={`setlist-song-${song.id}`} value={song.id}>
-                              {song.name}
-                            </option>
+                          {setlistSongOptionGroups.map((group) => (
+                            <optgroup key={`setlist-song-group-${group.status || 'none'}`} label={`${group.label} (${group.songs.length})`}>
+                              {group.songs.map((song) => {
+                                const recency = songRecency.get(song.id)
+                                return (
+                                  <option key={`setlist-song-${song.id}`} value={song.id}>
+                                    {song.name}
+                                    {song.key ? ` · ${song.key}` : ''}
+                                    {song.version_artist || song.author ? ` — ${song.version_artist || song.author}` : ''}
+                                    {recency ? `  ↻ ${recency.times} de ${recentRepertoires.length}` : ''}
+                                  </option>
+                                )
+                              })}
+                            </optgroup>
                           ))}
                         </select>
                       </label>
+                      {setlistForm.song_id && (() => {
+                        const recency = songRecency.get(Number(setlistForm.song_id))
+                        return recency ? (
+                          <p className="setlist-recency-hint setlist-recency-hint--repeat" role="status">
+                            Se cantó en {recency.times} de los últimos {recentRepertoires.length} cultos. La última vez:{' '}
+                            {formatShortDate(recency.lastDate)} ({recency.lastEvent}).
+                          </p>
+                        ) : recentRepertoires.length > 0 ? (
+                          <p className="setlist-recency-hint" role="status">
+                            No se cantó en los últimos {recentRepertoires.length} cultos.
+                          </p>
+                        ) : null
+                      })()}
                       <label className="field">
                         Tonalidad (opcional)
                         <input
@@ -3601,6 +3757,60 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                         Agregar canción
                       </button>
                     </form>
+
+                    <section className="setlist-recent" aria-label="Últimos repertorios antes de este culto">
+                      <h4>
+                        Últimos {recentRepertoires.length || 4} repertorios
+                        <span> antes del {formatShortDate(recentRepertoiresReferenceKey)}</span>
+                      </h4>
+                      {recentRepertoires.length === 0 ? (
+                        <p className="demo-meta">No hay cultos anteriores con setlist.</p>
+                      ) : (
+                        <>
+                          <p className="demo-meta">
+                            Toca una canción para elegirla. <span className="setlist-recent__legend is-in-setlist">✓ ya está</span> en este setlist.
+                          </p>
+                          <ol className="setlist-recent__list">
+                            {recentRepertoires.map((repertoire) => (
+                              <li key={`setlist-recent-${repertoire.id}`} className="setlist-recent__item">
+                                <div className="setlist-recent__head">
+                                  <strong>{formatShortDate(repertoire.date)}</strong>
+                                  <span>{repertoire.eventName}</span>
+                                </div>
+                                <div className="setlist-recent__songs">
+                                  {repertoire.songs.map((song, index) => {
+                                    const inSetlist = setlistEditorItems.some((item) => item.songId === song.id)
+                                    const isSelected = setlistForm.song_id === String(song.id)
+                                    const times = songRecency.get(song.id)?.times ?? 1
+                                    return (
+                                      <button
+                                        key={`setlist-recent-${repertoire.id}-${index}`}
+                                        type="button"
+                                        className={`setlist-recent__song ${inSetlist ? 'is-in-setlist' : ''} ${isSelected ? 'is-selected' : ''} ${times > 1 ? 'is-repeated' : ''}`}
+                                        disabled={inSetlist}
+                                        aria-label={`${song.name}${times > 1 ? `, cantada en ${times} de los últimos ${recentRepertoires.length}` : ''}${inSetlist ? ', ya está en este setlist' : ''}`}
+                                        onClick={() => setSetlistForm({ ...setlistForm, song_id: String(song.id) })}
+                                        title={
+                                          inSetlist
+                                            ? 'Ya está en este setlist'
+                                            : times > 1
+                                              ? `Se cantó en ${times} de los últimos ${recentRepertoires.length} cultos`
+                                              : 'Elegir esta canción'
+                                        }
+                                      >
+                                        {inSetlist ? '✓ ' : ''}
+                                        {song.name}
+                                        {times > 1 && <span className="setlist-recent__times">×{times}</span>}
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        </>
+                      )}
+                    </section>
                   </div>
 
                   <div className="music-setlist-table">
@@ -3707,109 +3917,27 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                 </button>
               }
             >
-              <label className="field">
-                Buscar canción
-                <input
-                  className="input"
-                  value={songSearch}
-                  onChange={(event) => setSongSearch(event.target.value)}
-                  placeholder="Título, autor o tonalidad"
-                />
-              </label>
-              {songs.loading ? (
-                <div className="table-row loading">Cargando canciones...</div>
-              ) : filteredSongs.length === 0 ? (
-                <div className="table-row loading">{songs.error ?? 'Sin canciones'}</div>
-              ) : (
-                <div className="music-library-grid">
-                  {filteredSongs.map((song) => {
-                    const thumbnail = mediaThumbnailsBySongId[song.id] ?? ''
-                    const mediaProvider = getMediaProvider(song.youtube_url)
-                    const stems = stemsBySongId.get(song.id) ?? []
-                    const isActivePractice = libraryPracticeSongId === song.id
-                    return (
-                      <article
-                        key={`music-library-song-${song.id}`}
-                        className={`music-library-card ${isActivePractice ? 'active' : ''}`}
-                        onClick={() => {
-                          setLibraryPracticeSongId(song.id)
-                          setPracticeMode('library')
-                          handleSectionChange('ensayo')
-                        }}
-                      >
-                        <div className="music-library-thumb-wrap">
-                          {thumbnail ? (
-                            <img src={thumbnail} alt={song.name} className="music-library-thumb" />
-                          ) : (
-                            <div
-                              className={`music-library-thumb music-library-thumb--placeholder music-library-thumb--placeholder--${mediaProvider}`}
-                            >
-                              <strong>{getMediaPlaceholderLabel(mediaProvider, song.name)}</strong>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="music-library-meta">
-                          <div className="music-library-title-row">
-                            <h4>{song.name}</h4>
-                            <span className={`music-provider-badge music-provider-badge--${mediaProvider}`}>
-                              {mediaProvider === 'youtube'
-                                ? 'YouTube'
-                                : mediaProvider === 'soundcloud'
-                                  ? 'SoundCloud'
-                                  : mediaProvider === 'spotify'
-                                    ? 'Spotify'
-                                    : mediaProvider === 'apple'
-                                      ? 'Apple Music'
-                                      : 'Sin enlace'}
-                            </span>
-                          </div>
-                          <p>{song.author ?? 'Autor no definido'}</p>
-                          <small>Tonalidad: {song.key ?? '—'} · BPM: {song.bpm ?? '—'}</small>
-                          <small>
-                            Multipista: {stems.length > 0 ? `${stems.length} stem(s)` : 'No'}
-                          </small>
-                        </div>
-
-                        {stems.length > 0 ? (
-                          <div className="music-library-stems">
-                            {stems.slice(0, 4).map((stem) => (
-                              <span key={`stem-chip-${song.id}-${stem.id}`}>{stem.stem_name}</span>
-                            ))}
-                            {stems.length > 4 ? <span>+{stems.length - 4} más</span> : null}
-                          </div>
-                        ) : null}
-
-                        <div className="music-library-actions">
-                          <button
-                            className="action-button ghost"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              handleStartEditSong(song)
-                            }}
-                          >
-                            Editar
-                          </button>
-                          <button
-                            className="action-button danger"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              void handleDeleteSong(song.id)
-                            }}
-                          >
-                            Eliminar
-                          </button>
-                        </div>
-                      </article>
-                    )
-                  })}
-                </div>
-              )}
+              <SongLibrary
+                songs={songs.data}
+                loading={songs.loading}
+                error={songs.error ?? null}
+                thumbnailsBySongId={mediaThumbnailsBySongId}
+                stemsBySongId={stemsBySongId}
+                activeSongId={libraryPracticeSongId}
+                getMediaProvider={getMediaProvider}
+                getPlaceholderLabel={getMediaPlaceholderLabel}
+                onOpenPractice={(song) => {
+                  setLibraryPracticeSongId(song.id)
+                  setPracticeMode('library')
+                  handleSectionChange('ensayo')
+                }}
+                onEdit={handleStartEditSong}
+                onDelete={(song) => void handleDeleteSong(song.id)}
+              />
             </Panel>
 
             {showSongEditor ? (
+              <ModalPortal>
               <div className="modal-backdrop" onClick={handleCancelEditSong}>
                 <div className="modal" onClick={(event) => event.stopPropagation()}>
                   <div className="modal-header">
@@ -3830,11 +3958,86 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                       />
                     </label>
                     <label className="field">
-                      Autor
+                      Estado
+                      <select
+                        className="input"
+                        value={songForm.status}
+                        onChange={(event) =>
+                          setSongForm({
+                            ...songForm,
+                            status: isSongStatus(event.target.value) ? event.target.value : '',
+                          })
+                        }
+                      >
+                        <option value="">Sin estado</option>
+                        {SONG_STATUSES.map((status) => (
+                          <option key={`song-status-option-${status}`} value={status}>
+                            {SONG_STATUS_LABELS[status]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <fieldset className="field music-tag-options">
+                      <legend>Etiquetas</legend>
+                      {SONG_TAGS.map((tag) => (
+                        <label key={`song-tag-option-${tag}`} className="music-tag-option">
+                          <input
+                            type="checkbox"
+                            checked={songForm.tags.includes(tag)}
+                            onChange={(event) =>
+                              setSongForm({
+                                ...songForm,
+                                tags: event.target.checked
+                                  ? [...songForm.tags, tag]
+                                  : songForm.tags.filter((current) => current !== tag),
+                              })
+                            }
+                          />
+                          {SONG_TAG_LABELS[tag]}
+                        </label>
+                      ))}
+                    </fieldset>
+                    <label className="field">
+                      Autor / intérprete original
                       <input
                         className="input"
                         value={songForm.author}
                         onChange={(event) => setSongForm({ ...songForm, author: event.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      Intérprete de la versión
+                      <input
+                        className="input"
+                        value={songForm.versionArtist}
+                        onChange={(event) => setSongForm({ ...songForm, versionArtist: event.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      Categoría / temática
+                      <input
+                        className="input"
+                        value={songForm.category}
+                        onChange={(event) => setSongForm({ ...songForm, category: event.target.value })}
+                        placeholder="Exaltación, Ministración, Celebración..."
+                      />
+                    </label>
+                    <label className="field">
+                      Utilizar en
+                      <input
+                        className="input"
+                        value={songForm.serviceSection}
+                        onChange={(event) => setSongForm({ ...songForm, serviceSection: event.target.value })}
+                        placeholder="Alabanza, Transición, Adoración..."
+                      />
+                    </label>
+                    <label className="field">
+                      Notas para directores
+                      <textarea
+                        className="input"
+                        rows={3}
+                        value={songForm.notes}
+                        onChange={(event) => setSongForm({ ...songForm, notes: event.target.value })}
                       />
                     </label>
                     <label className="field">
@@ -3977,9 +4180,13 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   </form>
                 </div>
               </div>
+              </ModalPortal>
             ) : null}
           </section>
         )}
+        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
+        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
+        </ErrorBoundary>
 
         {fullScreenPdfUrl ? (
           <div className="modal-backdrop" onClick={() => setFullScreenPdfUrl(null)}>

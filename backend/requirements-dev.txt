@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest==8.3.3
+httpx==0.27.0
+# 0.12+: la configuración usa UP045 (Optional) en ignore.
+ruff==0.12.12

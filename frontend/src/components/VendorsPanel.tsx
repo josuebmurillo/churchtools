@@ -443,7 +443,9 @@ function parseError(err: unknown): string {
     try {
       const parsed = JSON.parse(err.message)
       if (parsed?.detail) return String(parsed.detail)
-    } catch {}
+    } catch {
+      // No es JSON: se usa el mensaje tal cual.
+    }
     return err.message
   }
   return 'Error desconocido'

@@ -1,0 +1,21 @@
+[project]
+name = "churchtools-backend"
+version = "0.2.0"
+description = "Monolito modular de la plataforma de iglesia (FastAPI)"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 110
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF100"]
+# Depends(...) y Header(...) como valores por defecto son el patrón idiomático de FastAPI.
+ignore = ["B008", "UP045"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Permite `pytest` (no solo `python -m pytest`) desde backend/.
+pythonpath = ["."]
+addopts = "-p no:warnings"

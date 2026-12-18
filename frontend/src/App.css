@@ -1,4 +1,5 @@
-.app {
+/* En :root (no en .app) para que también apliquen a los modales dibujados en <body>. */
+:root {
   --glass-surface-strength: 74%;
   --glass-muted-strength: 70%;
   --glass-border-strength: 68%;
@@ -10,6 +11,9 @@
   --elev-card:
     0 4px 12px color-mix(in srgb, var(--text) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--surface-muted) 62%, transparent);
+}
+
+.app {
   display: grid;
   grid-template-columns: 280px 1fr;
   min-height: 100vh;
@@ -143,6 +147,171 @@ nav button:hover {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.login-password {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.login-password .input {
+  width: 100%;
+  padding-right: 84px;
+}
+
+.login-password__toggle {
+  position: absolute;
+  right: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.login-password__toggle:hover,
+.login-password__toggle:focus-visible {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Inicio de sesión: invitación y pie */
+.login-invitation {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(79, 70, 229, 0.08);
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  font-size: 0.9rem;
+}
+
+.login-invitation span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.login-invitation .login-invitation__warn {
+  margin-top: 0.35rem;
+  color: #b45309;
+  font-size: 0.82rem;
+}
+
+.login-invitation__warn a {
+  font-weight: 600;
+}
+
+.login-footer {
+  margin: 1rem 0 0;
+  text-align: center;
+  font-size: 0.88rem;
+}
+
+.login-footer--muted {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent, #4f46e5);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Invitaciones (Administración → Usuarios) */
+.invitations-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 900px) {
+  .invitations-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.invitation-created {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.invitation-created p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.invitation-created__link {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.invitation-created__link .input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.invitation-created code {
+  word-break: break-all;
+}
+
+.invitation-status--pendiente {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: #93c5fd;
+}
+
+.invitation-status--usada {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: #86efac;
+}
+
+.invitation-status--vencida,
+.invitation-status--revocada {
+  opacity: 0.7;
+}
+
+/* Horario propio de la reserva: plegado si el cronograma ya da el horario. */
+.reservation-time-override {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.reservation-time-override > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent, #4f46e5);
+  width: fit-content;
+}
+
+.login-card button.primary[disabled] {
+  opacity: 0.7;
+  cursor: progress;
 }
 
 .login-switcher {
@@ -306,6 +475,12 @@ nav button:hover {
   align-items: start;
 }
 
+/* Sin esto, una columna `1fr` crece hasta el ancho mínimo del contenido (p. ej. el calendario)
+   y en móvil la página se desborda hacia la derecha. */
+.section-grid > * {
+  min-width: 0;
+}
+
 .mini-dashboard {
   grid-column: 1 / -1;
   display: flex;
@@ -435,6 +610,137 @@ nav button:hover {
 .demo-meta {
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+/* ── Resumen de administración ──────────────────────────────── */
+.summary-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.summary-kpi.card {
+  min-height: 0;
+  padding: 16px;
+  gap: 4px;
+}
+
+.summary-kpi .demo-value {
+  font-size: 1.9rem;
+  line-height: 1.15;
+}
+
+.summary-kpi--warn .demo-value {
+  color: #b45309;
+}
+
+@media (max-width: 1180px) {
+  .summary-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .summary-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .summary-kpi.card {
+    padding: 12px;
+  }
+
+  .summary-kpi .demo-value {
+    font-size: 1.5rem;
+  }
+}
+
+.summary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.summary-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.summary-list__item:last-child {
+  border-bottom: none;
+}
+
+.summary-list__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.summary-list__main strong {
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-list__main .demo-meta {
+  font-size: 0.8rem;
+}
+
+.summary-day-badge,
+.summary-status {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.summary-day-badge.is-today {
+  background: color-mix(in srgb, var(--accent, #16a34a) 16%, transparent);
+  color: color-mix(in srgb, var(--accent, #16a34a) 80%, var(--text));
+}
+
+.summary-status--warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.summary-empty {
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.summary-more {
+  margin-top: 10px;
+  align-self: flex-start;
+}
+
+.summary-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary-shortcuts button {
+  width: 100%;
+  min-height: 40px;
+  justify-content: center;
 }
 
 .demo-chart {
@@ -633,7 +939,7 @@ nav button:hover {
 
 .admin-users-table .table-header,
 .admin-users-table .table-row {
-  grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.1fr) minmax(160px, 1.1fr) minmax(90px, 0.7fr) auto;
+  grid-template-columns: minmax(84px, 1fr) minmax(120px, 1.3fr) minmax(118px, 1fr) minmax(70px, 0.6fr) max-content;
 }
 
 .tracking-members-table .table-header,
@@ -1569,6 +1875,24 @@ nav button:hover {
   color: var(--text);
 }
 
+.calendar-day--today {
+  border-color: color-mix(in srgb, var(--accent, #16a34a) 55%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #16a34a) 35%, transparent);
+}
+
+.calendar-day--today .calendar-day__header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-width: 1.6rem;
+  height: 1.6rem;
+  padding-inline: 0.35rem;
+  border-radius: 999px;
+  background: var(--accent, #16a34a);
+  color: #fff;
+}
+
 .calendar-day__events {
   display: flex;
   flex-direction: column;
@@ -1767,6 +2091,75 @@ nav button:hover {
 .music-rehearsal-card span {
   font-size: 0.84rem;
   color: var(--muted);
+}
+
+.music-rehearsal-card__date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.music-rehearsal-card span.music-rehearsal-card__day {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent, #16a34a);
+}
+
+.music-rehearsal-card span.music-rehearsal-card__relative {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-muted, #f1f5f9) 85%, transparent);
+  color: var(--muted);
+}
+
+.music-rehearsal-card span.music-rehearsal-card__relative.is-today {
+  background: color-mix(in srgb, var(--accent, #16a34a) 16%, transparent);
+  color: color-mix(in srgb, var(--accent, #16a34a) 80%, var(--text));
+}
+
+.music-rehearsal-card span.music-rehearsal-card__count.is-empty {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.music-rehearsal-card.is-past {
+  opacity: 0.72;
+}
+
+.music-setlist-event-picker {
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+.music-setlist-event-picker select {
+  font-weight: 500;
+  min-height: 42px;
+}
+
+.music-rehearsal-toggle {
+  margin-top: 0.85rem;
+  align-self: flex-start;
+}
+
+.music-empty-state {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1.25rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--muted);
+  margin-bottom: 0.85rem;
+}
+
+.music-empty-state strong {
+  color: var(--text);
 }
 
 .music-rehearsal-card .music-library-actions {
@@ -3015,6 +3408,95 @@ nav button:hover {
   white-space: nowrap;
 }
 
+/* Etiquetas de estado del repertorio (biblioteca de canciones). */
+.music-status-badge,
+.music-status-chip {
+  --status-color: #64748b;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--status-color) 45%, transparent);
+  background: color-mix(in srgb, var(--status-color) 14%, transparent);
+  color: color-mix(in srgb, var(--status-color) 80%, var(--text));
+  font-weight: 700;
+}
+
+.music-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.music-status-badge {
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  padding: 0.18rem 0.55rem;
+}
+
+/* Las etiquetas (Navidad, Follow Me...) se distinguen del estado por el borde discontinuo. */
+.music-status-badge--tag {
+  border-style: dashed;
+}
+
+.music-tag-options {
+  border: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+
+.music-tag-options legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+}
+
+.music-tag-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  font-weight: 500;
+}
+
+.music-status-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.25rem 0 0.9rem;
+}
+
+.music-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.music-status-chip.is-selected {
+  background: var(--status-color);
+  border-color: var(--status-color);
+  color: #fff;
+}
+
+.music-status-chip__count {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.music-status-chip--todas { --status-color: #475569; }
+.music-status-chip--sin_estado { --status-color: #94a3b8; }
+.music-status-badge--activa, .music-status-chip--activa { --status-color: #16a34a; }
+.music-status-badge--en_implementacion, .music-status-chip--en_implementacion { --status-color: #2563eb; }
+.music-status-badge--legado, .music-status-chip--legado { --status-color: #b45309; }
+.music-status-badge--archivada, .music-status-chip--archivada { --status-color: #6b7280; }
+.music-status-badge--en_pausa, .music-status-chip--en_pausa { --status-color: #dc2626; }
+.music-status-badge--navidad, .music-status-chip--navidad { --status-color: #0f766e; }
+.music-status-badge--resurreccion, .music-status-chip--resurreccion { --status-color: #7c3aed; }
+.music-status-badge--follow_me, .music-status-chip--follow_me { --status-color: #db2777; }
+
 .music-provider-badge--youtube {
   background: rgba(239, 68, 68, 0.12);
   color: #b91c1c;
@@ -3473,11 +3955,11 @@ textarea.input:focus {
   }
 
   .section-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .table-header,
@@ -4005,7 +4487,6 @@ nav button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
 
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -4025,9 +4506,20 @@ nav button:focus-visible {
 }
 
 /* ── Notice error: borde más visible ─────────────────────────── */
-.notice--error {
+/* Va después de la regla "glass" de .notice, que si no la pintaba gris. */
+.notice.notice--error {
   border-width: 1px;
   font-weight: 500;
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.notice.notice--success {
+  border-width: 1px;
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
 }
 
 /* ── Scrollbar global delgado (pantallas anchas) ──────────────── */
@@ -4125,4 +4617,2117 @@ input,
 select,
 textarea {
   -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Biblioteca de canciones (SongLibrary) ────────────────────── */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.song-library {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.song-library__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.song-library__search {
+  position: relative;
+  flex: 1 1 280px;
+}
+
+.song-library__search .input {
+  width: 100%;
+  padding-right: 2.6rem;
+}
+
+/* El botón × propio reemplaza al nativo del navegador. */
+.song-library__search input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.song-library__search-clear {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.song-library__search-clear:hover {
+  color: var(--text);
+}
+
+.song-library__select {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.song-library__view {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--surface-muted);
+}
+
+.song-library__view button {
+  border: none;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  min-height: 2.25rem;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.song-library__view button.is-selected {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.song-library__filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.song-library__filters .music-status-filter {
+  margin: 0;
+  align-items: center;
+}
+
+.song-library__filter-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  min-width: 5.5rem;
+}
+
+.song-library__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 0.7rem;
+}
+
+.song-library__link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.4rem 0;
+}
+
+.song-library__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+  padding: 2.5rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  color: var(--muted);
+}
+
+.song-library__empty strong {
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.song-library__skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.9rem;
+}
+
+.song-library__skeleton-card {
+  height: 280px;
+  border-radius: 16px;
+  background: var(--surface-muted);
+  animation: skeletonPulse 1.4s ease-in-out infinite;
+}
+
+.song-library__more {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.5rem;
+}
+
+/* Tarjetas */
+.music-library-card:focus-visible,
+.song-list__row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.music-library-thumb-wrap {
+  position: relative;
+}
+
+.music-library-thumb-badge {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+
+.music-library-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.music-library-artist {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.music-library-facts {
+  display: flex;
+  gap: 0.9rem;
+  margin: 0.15rem 0 0;
+}
+
+.music-library-facts div {
+  display: flex;
+  flex-direction: column;
+}
+
+.music-library-facts dt {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.music-library-facts dd {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.music-library-context {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.music-library-note {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  padding: 0.45rem 0.55rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Lista compacta */
+.song-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.song-list__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.song-list__row:last-child {
+  border-bottom: none;
+}
+
+.song-list__row:hover,
+.song-list__row.is-active {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+
+.song-list__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.song-list__title,
+.song-list__artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.song-list__artist {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.song-list__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.song-list__note {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--warning) 70%, var(--text));
+}
+
+.song-list__actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.music-provider-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.music-provider-dot--youtube { background: #ef4444; }
+.music-provider-dot--soundcloud { background: #f97316; }
+.music-provider-dot--spotify { background: #22c55e; }
+.music-provider-dot--apple { background: var(--accent); }
+
+@media (max-width: 760px) {
+  .song-library__filters .music-status-filter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: none;
+  }
+
+  .song-library__filters .music-status-chip {
+    flex: 0 0 auto;
+  }
+
+  .song-library__filter-label {
+    min-width: auto;
+  }
+
+  .song-list__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .song-list__row .music-status-badges,
+  .song-list__meta {
+    grid-column: 1 / -1;
+  }
+
+  .song-list__actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .song-library__skeleton-card {
+    animation: none;
+  }
+}
+/* ── Mi agenda (voluntarios) ────────────────────────────────── */
+.agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.agenda-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agenda-header h2 {
+  margin: 2px 0 4px;
+}
+
+.agenda-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agenda-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.agenda-tabs button {
+  border: none;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 40px;
+}
+
+.agenda-tabs button.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--elev-card);
+}
+
+.agenda-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agenda-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--elev-card);
+}
+
+.agenda-card--pending {
+  border-left-color: var(--warning);
+}
+
+.agenda-card--confirmado {
+  border-left-color: var(--primary);
+}
+
+.agenda-card--tal_vez {
+  border-left-color: var(--accent);
+}
+
+.agenda-card--no_asiste {
+  border-left-color: var(--danger);
+}
+
+.agenda-card__date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  padding: 8px 4px;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  color: var(--muted);
+  height: fit-content;
+}
+
+.agenda-card__date strong {
+  font-size: 1.6rem;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.agenda-card__weekday {
+  font-weight: 700;
+}
+
+.agenda-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agenda-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agenda-card__title h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.agenda-card__meta,
+.agenda-card__why,
+.agenda-card__answered {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.agenda-audience {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agenda-card__schedule summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.agenda-card__schedule ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+}
+
+.agenda-card__schedule li {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.agenda-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 92px;
+}
+
+.agenda-rsvp {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.agenda-rsvp__option {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.agenda-rsvp__option:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.agenda-rsvp__option--confirmado.is-selected {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+.agenda-rsvp__option--tal_vez.is-selected {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-color: var(--accent);
+}
+
+.agenda-rsvp__option--no_asiste.is-selected {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 80%, var(--text));
+}
+
+.agenda-note {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.agenda-note .input {
+  flex: 1 1 220px;
+}
+
+.agenda-card .link-button {
+  align-self: flex-start;
+}
+
+@media (max-width: 600px) {
+  .agenda-header {
+    flex-direction: column;
+  }
+
+  .agenda-stats {
+    gap: 8px;
+  }
+
+  .agenda-card {
+    grid-template-columns: 1fr;
+  }
+
+  .agenda-card__date {
+    flex-direction: row;
+    gap: 6px;
+    justify-content: flex-start;
+    padding: 6px 10px;
+    width: fit-content;
+  }
+
+  .agenda-card__date strong {
+    font-size: 1rem;
+  }
+}
+
+/* ── Invitados de un evento (administración) ───────────────── */
+.invitees {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.invitees-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.invitees-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 34px;
+}
+
+.invitees-chip.is-active {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+}
+
+.invitees-add {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.invitees-add .input {
+  flex: 1 1 220px;
+}
+
+.invitees-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.invitees-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.invitees-row:last-child {
+  border-bottom: none;
+}
+
+.invitees-row__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.invitees-row__main strong {
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rsvp-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.rsvp-badge--confirmado {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary-dark);
+}
+
+.rsvp-badge--tal_vez {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+
+.rsvp-badge--no_asiste {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: color-mix(in srgb, var(--danger) 80%, var(--text));
+}
+
+/* ── ¿A quién va dirigido? (formulario de evento) ──────────── */
+.audience-picker {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.audience-picker legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.audience-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.audience-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.audience-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.audience-option.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary-dark);
+}
+
+.audience-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .audience-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .agenda-stats .summary-kpi.card {
+    padding: 10px;
+  }
+
+  .agenda-stats .demo-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.02em;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ── Setlist: últimos repertorios junto al selector ─────────── */
+.setlist-recency-hint {
+  margin: -0.2rem 0 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary-dark);
+}
+
+.setlist-recency-hint--repeat {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.setlist-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+}
+
+.setlist-recent h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.setlist-recent h4 span {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.setlist-recent .demo-meta {
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.setlist-recent__legend {
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.setlist-recent__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.setlist-recent__item {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem 0.65rem;
+  background: color-mix(in srgb, var(--surface-muted) 55%, var(--surface));
+}
+
+.setlist-recent__head {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+  font-size: 0.82rem;
+  margin-bottom: 0.4rem;
+  min-width: 0;
+}
+
+.setlist-recent__head span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setlist-recent__songs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.setlist-recent__song {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  font-size: 0.76rem;
+  padding: 0.22rem 0.6rem;
+  min-height: 30px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.setlist-recent__song:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+}
+
+.setlist-recent__song.is-repeated {
+  border-color: #f59e0b;
+}
+
+.setlist-recent__song.is-selected {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.setlist-recent__song.is-in-setlist {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface));
+  color: var(--primary-dark);
+  cursor: default;
+  font-weight: 600;
+}
+
+.setlist-recent__times {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #b45309;
+}
+
+.setlist-recent__song.is-selected .setlist-recent__times {
+  color: #fff;
+}
+
+/* Aviso cuando una sección falla al mostrarse (ErrorBoundary). */
+.error-fallback {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  max-width: 640px;
+  margin: 24px 0;
+  padding: 20px 22px;
+  background: var(--surface, #fff);
+  border: 1px solid #fecaca;
+  border-left: 4px solid #dc2626;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+
+.error-fallback__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+
+.error-fallback__body h3 {
+  margin: 4px 0 6px;
+  font-size: 1.05rem;
+}
+
+.error-fallback__body p {
+  margin: 0 0 14px;
+  color: var(--muted, #64748b);
+  line-height: 1.5;
+}
+
+.error-fallback__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.error-fallback__actions button {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.error-fallback__retry {
+  border: none;
+  background: #16a34a;
+  color: #fff;
+}
+
+.error-fallback__reload {
+  border: 1px solid var(--border, #e2e8f0);
+  background: transparent;
+  color: inherit;
+}
+
+/* Botones de acción pequeños dentro de tablas: nunca se parten letra por letra. */
+.action-button--sm {
+  font-size: 0.82rem;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.row-actions--compact {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.status-chip {
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.status-chip--on {
+  background: rgba(34, 197, 94, 0.15);
+  color: #16a34a;
+  border-color: #bbf7d0;
+}
+
+.status-chip--off {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: #fca5a5;
+}
+
+.admin-users-table .table-row span:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .row-actions--compact {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .row-actions--compact .action-button {
+    width: auto;
+    flex: 1 1 auto;
+  }
+}
+
+/* Las columnas de Usuarios ya caben sin el ancho mínimo general de las tablas (640px). */
+.admin-users-table .module-table__inner {
+  min-width: 100%;
+}
+
+.admin-users-table .module-chip {
+  white-space: nowrap;
+}
+
+/* ── Turnos de voluntarios (administración) ───────────────── */
+.shifts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.shifts-event-picker {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.shifts-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.shifts-stats span {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.shifts-stats strong {
+  color: var(--text);
+  margin-right: 2px;
+}
+
+.shifts-stats .is-warning {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.shifts-stats .is-danger {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.shifts-grid {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.shift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  min-width: 0;
+}
+
+.shift-card.is-uncovered {
+  border-left-color: var(--danger);
+}
+
+.shift-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.shift-card__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shift-card__empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--danger);
+}
+
+/* En la tarjeta angosta: nombre y teléfono en una línea completa; estado y "Quitar" debajo. */
+.shift-card .invitees-row {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.shift-card .invitees-row__main {
+  flex: 1 1 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.shift-card .invitees-row__main span {
+  white-space: nowrap;
+}
+
+.shift-card .shift-state {
+  flex: 1 1 auto;
+}
+
+.invitees-row.is-cancelled .invitees-row__main strong {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.shift-state {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+}
+
+.shift-state--confirmado {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+}
+
+.shift-state--pendiente {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
+.shifts-add {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+
+.shifts-add h4,
+.shifts-add .field-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* Mi agenda: los turnos de la persona en el evento. */
+.agenda-shifts {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.agenda-shift {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  font-size: 0.88rem;
+}
+
+.agenda-shift.is-pending {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.agenda-shift__label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* ── Música: disponibilidad y rol mensual ─────────────────── */
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.month-nav strong {
+  min-width: 150px;
+  text-align: center;
+  font-size: 1.05rem;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.checkbox-inline input {
+  width: auto;
+  margin: 0;
+}
+
+.availability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 14px 0 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.availability-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.availability-legend__count {
+  margin-left: auto;
+  color: var(--text);
+}
+
+.availability-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.availability-dot.is-off {
+  background: color-mix(in srgb, var(--danger) 70%, transparent);
+}
+
+.availability-dot.is-culto {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.availability-dot.is-playing {
+  background: var(--primary);
+}
+
+.availability-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.2s;
+}
+
+.availability-calendar.is-loading {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.availability-calendar__head,
+.availability-calendar__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.availability-calendar__head span {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.availability-day {
+  min-height: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  min-width: 0;
+}
+
+.availability-day:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+
+.availability-day:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.availability-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.availability-day.is-empty {
+  border: none;
+  background: transparent;
+  cursor: default;
+}
+
+.availability-day.is-past {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.availability-day:disabled:not(.is-past) {
+  cursor: default;
+}
+
+.availability-day.is-today .availability-day__number {
+  background: var(--accent);
+  color: #fff;
+}
+
+.availability-day.has-culto {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.availability-day.is-playing {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 70%, transparent);
+}
+
+.availability-day.is-off {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+
+.availability-day__number {
+  font-weight: 700;
+  font-size: 0.9rem;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.availability-day__culto,
+.availability-day__playing,
+.availability-day__off {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.availability-day__culto {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.availability-day__playing {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary-dark);
+}
+
+.availability-day__off {
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .availability-calendar__head,
+  .availability-calendar__week {
+    gap: 3px;
+  }
+
+  .availability-day {
+    min-height: 52px;
+    padding: 4px;
+    align-items: center;
+  }
+
+  /* En el celular basta con el color: el texto no cabe. */
+  .availability-day__culto,
+  .availability-day__playing,
+  .availability-day__off {
+    font-size: 0;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .availability-day__culto {
+    background: var(--accent);
+  }
+
+  .availability-day__playing {
+    background: var(--primary);
+  }
+
+  .availability-day__off {
+    background: var(--danger);
+  }
+}
+
+.my-bands {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.my-bands__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+}
+
+.my-bands__item > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.my-bands__item > div strong::first-letter {
+  text-transform: uppercase;
+}
+
+.my-bands__item > div span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.my-bands__item.is-clash {
+  border-left-color: var(--danger);
+}
+
+.my-bands__warn {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.band-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.band-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.band-grid {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.band-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 14px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.band-card.is-incomplete {
+  border-left-color: var(--warning);
+}
+
+.band-card.is-dirty {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.band-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.band-card__head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.band-card__head strong::first-letter {
+  text-transform: uppercase;
+}
+
+.band-card__head span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.band-status {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.band-status--saved {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary-dark);
+}
+
+.band-status--dirty {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+
+.band-slots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.band-slots li {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.band-slots__instrument {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.band-slots li.is-empty .band-slots__instrument {
+  color: var(--warning);
+}
+
+.band-slots select {
+  padding: 6px 8px;
+  font-size: 0.86rem;
+}
+
+.band-slots select.is-warning {
+  border-color: var(--danger);
+}
+
+.band-slots__warn {
+  grid-column: 2;
+  font-size: 0.75rem;
+  color: var(--danger);
+}
+
+.band-card__off {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.band-load h4 {
+  margin: 0 0 8px;
+}
+
+.band-load ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 14px;
+}
+
+.band-load li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.band-load li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.band-load li small {
+  flex-basis: 100%;
+  order: 3;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.musicians-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.musicians-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+
+.musicians-add h4 {
+  margin: 0;
+}
+
+.musicians-add > button {
+  align-self: flex-start;
+}
+
+.musicians-add__search {
+  position: relative;
+}
+
+.musicians-add__results {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.musicians-add__results button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.musicians-add__results button:hover,
+.musicians-add__results button:focus-visible {
+  background: var(--surface-muted);
+}
+
+.musicians-add__picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.instrument-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.instrument-chips legend {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.instrument-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.instrument-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.instrument-chip:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.instrument-chip.is-on {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
+  color: var(--primary-dark);
+  font-weight: 600;
+}
+
+.musicians-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.musicians-list li {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.musicians-list li.is-inactive {
+  opacity: 0.55;
+}
+
+.musicians-list__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .musicians-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .musicians-list li .instrument-chips {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.band-card.is-past {
+  opacity: 0.6;
+  border-left-color: var(--border);
+}
+
+.band-slots__agreed {
+  grid-column: 2;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.band-card__team summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  list-style: none;
+}
+
+.band-card__team summary::-webkit-details-marker {
+  display: none;
+}
+
+.band-card__team summary::after {
+  content: 'Ver equipo ▾';
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.band-card__team[open] summary::after {
+  content: 'Ocultar ▴';
+}
+
+.band-card__count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.band-card__count.is-ok {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary-dark);
+}
+
+.band-card__count.is-off {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.band-card__team ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.band-card__team li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.band-card__team li small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.band-card__team li.is-off span {
+  color: var(--danger);
+}
+
+.band-card__team li.is-playing {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.band-slots--readonly li {
+  grid-template-columns: minmax(96px, auto) 1fr;
+  font-size: 0.85rem;
+}
+
+.band-slots--readonly li.is-empty span:last-child {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.band-slots--readonly li.is-me {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.band-card.is-clash {
+  border-left-color: var(--danger);
+}
+
+.band-mine-summary {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+/* Crear rol: puestos agrupados, cantidad variable e invitados */
+.band-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.band-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.band-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.band-stepper button {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.band-stepper button:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.band-stepper button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.band-stepper span {
+  min-width: 20px;
+  text-align: center;
+  color: var(--text);
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr;
+}
+
+.band-slots--grouped li.is-guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.band-guest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.band-guest small,
+.band-guest-tag {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.band-guest small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 0.7rem;
+}
+
+.band-guest__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-guest__remove:hover {
+  background: var(--surface-muted);
+  color: var(--danger);
+}
+
+.band-add-position {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.band-card__guests {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.band-slots--grouped .band-slots__agreed,
+.band-slots--grouped .band-slots__warn {
+  grid-column: 1 / -1;
+}
+
+/* Crear rol: piezas tipo lego (cada lugar se quita con su ✕; se suman desde la paleta) */
+.band-group__count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text);
+  text-transform: none;
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 4px;
+}
+
+.band-slot__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-slot__remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.band-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.band-pieces > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.band-piece {
+  padding: 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.band-piece:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.band-piece:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.band-card__empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
 }

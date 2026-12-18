@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.db
+
+# Node / frontend
+node_modules/
+dist/
+*.local
+
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Certificados locales de desarrollo (generar con mkcert, ver docs/desarrollo.md)
+frontend/certs/
+
+# Binarios y datos locales
+*.deb
+*.zip
+*.log
+data/
+
+# Editores
+.vscode/
+.idea/
+.DS_Store
+*.code-workspace
+
+# Respaldos de la base (scripts/backup_db.sh)
+backups/

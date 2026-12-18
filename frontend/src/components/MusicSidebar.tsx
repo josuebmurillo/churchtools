@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-type MusicSection = 'general' | 'ensayo' | 'setlist' | 'canciones'
+type MusicSection = 'general' | 'ensayo' | 'setlist' | 'canciones' | 'disponibilidad' | 'rol'
 
 type MusicSidebarProps = {
   activeSection: MusicSection
@@ -28,6 +28,8 @@ const MusicSidebar = React.memo(({ activeSection, visibleSections, setActiveSect
     { key: 'ensayo', label: 'Ensayo' },
     { key: 'setlist', label: 'Setlist' },
     { key: 'canciones', label: 'Canciones' },
+    { key: 'disponibilidad', label: 'Disponibilidad' },
+    { key: 'rol', label: 'Crear rol' },
   ].filter((item) => !visibleSections || visibleSections.includes(item.key as MusicSection))
 
   return (

@@ -201,7 +201,7 @@ const ConsejeriaPanel = ({
                 <button
                   className="action-button ghost"
                   type="button"
-                  onClick={() => setSelectedConsejeria((row as any)._original)}
+                  onClick={() => setSelectedConsejeria((row as { _original: Consejeria })._original)}
                 >
                   Ver detalle
                 </button>
