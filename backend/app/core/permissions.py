@@ -62,12 +62,25 @@ WRITE_PERMISSIONS: dict[str, str] = {
 }
 
 
+# Rutas personales: cualquiera con sesión ve y responde sus propias invitaciones ("Mi agenda").
+SESSION_ONLY_PATHS: dict[str, tuple[str, ...]] = {"events": ("/my-agenda",)}
+
+
+def is_session_only(module: str, relative_path: str) -> bool:
+    return any(
+        relative_path == prefix or relative_path.startswith(f"{prefix}/")
+        for prefix in SESSION_ONLY_PATHS.get(module, ())
+    )
+
+
 def requires_session(module: str, relative_path: str) -> bool:
+    if is_session_only(module, relative_path):
+        return True
     return module in SESSION_REQUIRED_MODULES and relative_path != "/health"
 
 
 def required_permission(module: str, relative_path: str) -> str | None:
-    if relative_path == "/health":
+    if relative_path == "/health" or is_session_only(module, relative_path):
         return None
     rules = PROTECTED_MODULE_PERMISSIONS.get(module)
     if not rules:

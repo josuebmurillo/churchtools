@@ -41,6 +41,11 @@ def test_no_unexpected_business_routes():
     added_routes = {
         ("GET", "/api/security/auth/setup-status"),
         ("POST", "/api/security/auth/refresh"),
+        ("GET", "/api/events/my-agenda"),
+        ("PUT", "/api/events/my-agenda/{event_id}/rsvp"),
+        ("GET", "/api/events/event-invitees/{event_id}"),
+        ("POST", "/api/events/event-invitees/{event_id}/guests"),
+        ("DELETE", "/api/events/event-invitees/{event_id}/guests/{person_id}"),
         ("GET", "/api/security/auth/invitations/{code}"),
         ("GET", "/api/security/invitations"),
         ("POST", "/api/security/invitations"),
