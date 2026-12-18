@@ -4985,3 +4985,360 @@ textarea {
     animation: none;
   }
 }
+/* ── Mi agenda (voluntarios) ────────────────────────────────── */
+.agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.agenda-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agenda-header h2 {
+  margin: 2px 0 4px;
+}
+
+.agenda-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agenda-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.agenda-tabs button {
+  border: none;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 40px;
+}
+
+.agenda-tabs button.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--elev-card);
+}
+
+.agenda-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agenda-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--elev-card);
+}
+
+.agenda-card--pending {
+  border-left-color: var(--warning);
+}
+
+.agenda-card--confirmado {
+  border-left-color: var(--primary);
+}
+
+.agenda-card--tal_vez {
+  border-left-color: var(--accent);
+}
+
+.agenda-card--no_asiste {
+  border-left-color: var(--danger);
+}
+
+.agenda-card__date {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  padding: 8px 4px;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  color: var(--muted);
+  height: fit-content;
+}
+
+.agenda-card__date strong {
+  font-size: 1.6rem;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.agenda-card__weekday {
+  font-weight: 700;
+}
+
+.agenda-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agenda-card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agenda-card__title h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+.agenda-card__meta,
+.agenda-card__why,
+.agenda-card__answered {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.agenda-audience {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agenda-card__schedule summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.agenda-card__schedule ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.88rem;
+}
+
+.agenda-card__schedule li {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.agenda-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 92px;
+}
+
+.agenda-rsvp {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.agenda-rsvp__option {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.agenda-rsvp__option:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.agenda-rsvp__option--confirmado.is-selected {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+.agenda-rsvp__option--tal_vez.is-selected {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-color: var(--accent);
+}
+
+.agenda-rsvp__option--no_asiste.is-selected {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 80%, var(--text));
+}
+
+.agenda-note {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.agenda-note .input {
+  flex: 1 1 220px;
+}
+
+.agenda-card .link-button {
+  align-self: flex-start;
+}
+
+@media (max-width: 600px) {
+  .agenda-header {
+    flex-direction: column;
+  }
+
+  .agenda-stats {
+    gap: 8px;
+  }
+
+  .agenda-card {
+    grid-template-columns: 1fr;
+  }
+
+  .agenda-card__date {
+    flex-direction: row;
+    gap: 6px;
+    justify-content: flex-start;
+    padding: 6px 10px;
+    width: fit-content;
+  }
+
+  .agenda-card__date strong {
+    font-size: 1rem;
+  }
+}
+
+/* ── Invitados de un evento (administración) ───────────────── */
+.invitees {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.invitees-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.invitees-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 34px;
+}
+
+.invitees-chip.is-active {
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
+}
+
+.invitees-add {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.invitees-add .input {
+  flex: 1 1 220px;
+}
+
+.invitees-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.invitees-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.invitees-row:last-child {
+  border-bottom: none;
+}
+
+.invitees-row__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.invitees-row__main strong {
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rsvp-badge {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.rsvp-badge--confirmado {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary-dark);
+}
+
+.rsvp-badge--tal_vez {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+
+.rsvp-badge--no_asiste {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: color-mix(in srgb, var(--danger) 80%, var(--text));
+}

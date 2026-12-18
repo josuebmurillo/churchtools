@@ -21,6 +21,7 @@ import DashboardSummary from '../components/DashboardSummary'
 import MapPanel from '../components/MapPanel'
 import MinistriesPanel from '../components/MinistriesPanel'
 import MetricsPanel from '../components/MetricsPanel'
+import MyAgenda from '../components/MyAgenda'
 import Panel from '../components/Panel'
 import TrackingPanel from '../components/TrackingPanel'
 import { useApiData } from '../hooks/useApiData'
@@ -238,7 +239,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     estado: 'abierta',
   })
   const currentUser = getAuthUser()
-  const allowedSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
+  const moduleSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
+  // "Mi agenda" no pide permiso: cada persona ve sus propias invitaciones.
+  const allowedSections: AdminSection[] = [...moduleSections, 'agenda']
   const [activeSection, setActiveSection] = useState<AdminSection>(allowedSections[0] ?? 'resumen')
   const handleSectionChange = (section: AdminSection) => {
     if (allowedSections.includes(section)) {
@@ -1175,7 +1178,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       <main className="main">
           <AdminHeader />
 
-        {allowedSections.length === 0 && (
+        {moduleSections.length === 0 && (
           <Panel title="Sin acceso" subtitle="Tu usuario no tiene módulos asignados en Administración.">
             Solicita a un administrador que te asigne permisos para esta vista.
           </Panel>
@@ -1375,6 +1378,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         )}
 
         {allowedSections.includes('proveedores') && activeSection === 'proveedores' && <VendorsPanel />}
+        {activeSection === 'agenda' && <MyAgenda />}
       </main>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import Panel from './Panel'
 import GenericTable from './GenericTable'
 import {
@@ -22,7 +22,10 @@ import {
 } from '../services/users'
 import {
   CURRENT_APP_VARIANT,
+  buildUrl,
+  fetchJson,
   getAppBaseUrl,
+  buildForVariant,
   getRoleVariant,
   MODULE_PERMISSION_OPTIONS,
   VIEW_OPTIONS,
@@ -35,15 +38,36 @@ type FormState = {
   username: string
   email: string
   password: string
+  personId: number | null
   active: boolean
   roleIds: number[]
   permissionIds: number[]
+}
+
+type PersonOption = { id: number; name: string; email?: string | null }
+
+/** Personas para vincular una cuenta con su ficha (ordenadas por nombre). */
+const usePersonOptions = (): PersonOption[] => {
+  const [people, setPeople] = useState<PersonOption[]>([])
+  useEffect(() => {
+    let alive = true
+    fetchJson<PersonOption[]>(buildUrl('people', '/people'))
+      .then((rows) => {
+        if (alive) setPeople([...rows].sort((a, b) => a.name.localeCompare(b.name, 'es')))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  return people
 }
 
 const emptyForm = (): FormState => ({
   username: '',
   email: '',
   password: '',
+  personId: null,
   active: true,
   roleIds: [],
   permissionIds: [],
@@ -57,6 +81,7 @@ type UserModalProps = {
   roles: Role[]
   permissions: Permission[]
   setForm: (f: FormState) => void
+  people: PersonOption[]
   error: string | null
   loading: boolean
   isEdit: boolean
@@ -67,12 +92,14 @@ type UserModalProps = {
 const variantLabelMap: Record<AppVariant, string> = {
   admin: 'Administración',
   music: 'Músicos',
+  volunteers: 'Voluntarios',
 }
 
 const roleLabel = (roleName: string) => {
   const variant = getRoleVariant(roleName)
   if (variant === 'admin') return 'Administración'
   if (variant === 'music') return 'Músicos'
+  if (variant === 'volunteers') return 'Voluntarios'
   return roleName
 }
 
@@ -92,7 +119,7 @@ const AccessPicker = ({ roles, permissions, roleIds, permissionIds, onChange }: 
     const exact = matches.find((role) => role.name.trim().toLowerCase() === option.variant)
     acc[option.variant] = exact ?? matches[0] ?? null
     return acc
-  }, { admin: null, music: null })
+  }, { admin: null, music: null, volunteers: null })
 
   const permissionByName = new Map(permissions.map((permission) => [permission.name.toLowerCase(), permission]))
 
@@ -144,7 +171,7 @@ const AccessPicker = ({ roles, permissions, roleIds, permissionIds, onChange }: 
       {VIEW_OPTIONS.map((option) => {
         const role = roleByVariant[option.variant]
         const enabled = Boolean(role && roleIds.includes(role.id))
-        if (!enabled) return null
+        if (!enabled || MODULE_PERMISSION_OPTIONS[option.variant].length === 0) return null
         return (
           <div className="field" key={`permissions-${option.variant}`}>
             <span>Módulos de {variantLabelMap[option.variant]}</span>
@@ -188,7 +215,19 @@ const AccessPicker = ({ roles, permissions, roleIds, permissionIds, onChange }: 
   )
 }
 
-const UserModal = ({ title, form, roles, permissions, setForm, error, loading, isEdit, onSubmit, onClose }: UserModalProps) => {
+const UserModal = ({
+  title,
+  form,
+  roles,
+  permissions,
+  setForm,
+  people,
+  error,
+  loading,
+  isEdit,
+  onSubmit,
+  onClose,
+}: UserModalProps) => {
   return (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -237,6 +276,25 @@ const UserModal = ({ title, form, roles, permissions, setForm, error, loading, i
             onChange={(e) => setForm({ ...form, active: e.target.checked })}
           />
           Cuenta activa
+        </label>
+        <label className="field">
+          Ficha de persona
+          <select
+            className="input"
+            value={form.personId ?? ''}
+            onChange={(e) => setForm({ ...form, personId: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">Sin vincular (se busca por el correo)</option>
+            {people.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+                {person.email ? ` · ${person.email}` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="demo-meta">
+            Con la ficha, la persona ve en «Mi agenda» los eventos de sus equipos y ministerios.
+          </span>
         </label>
         <AccessPicker
           roles={roles}
@@ -418,7 +476,8 @@ const invitationLink = (invitation: Pick<Invitation, 'roles'> & { code: string }
   const variants = invitation.roles
     .map((role) => getRoleVariant(role.name))
     .filter((variant): variant is AppVariant => Boolean(variant))
-  const target = variants.length === 0 || variants.includes(CURRENT_APP_VARIANT) ? CURRENT_APP_VARIANT : variants[0]
+  const builds = variants.map(buildForVariant)
+  const target = builds.length === 0 || builds.includes(CURRENT_APP_VARIANT) ? CURRENT_APP_VARIANT : builds[0]
   const url = new URL(`${getAppBaseUrl(target)}/`)
   url.searchParams.set('invitacion', invitation.code)
   return url.toString()
@@ -625,6 +684,7 @@ const AdminUsersPanel: React.FC = () => {
   const [editTarget, setEditTarget] = useState<User | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<User | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm())
+  const people = usePersonOptions()
   const [mutationError, setMutationError] = useState<string | null>(null)
 
   const filtered = users.filter((u) => {
@@ -649,6 +709,7 @@ const AdminUsersPanel: React.FC = () => {
       email: user.email,
       password: '',
       active: user.active,
+      personId: user.person_id ?? null,
       roleIds: user.roles.map((role) => role.id),
       permissionIds: user.permissions.map((permission) => permission.id),
     })
@@ -677,7 +738,7 @@ const AdminUsersPanel: React.FC = () => {
         email: form.email,
         password: form.password,
         active: form.active,
-        person_id: null,
+        person_id: form.personId,
         role_ids: form.roleIds,
         permission_ids: form.permissionIds,
       })
@@ -699,7 +760,7 @@ const AdminUsersPanel: React.FC = () => {
           email: form.email,
           password: form.password || undefined,
           active: form.active,
-          person_id: editTarget.person_id ?? null,
+          person_id: form.personId,
           role_ids: form.roleIds,
           permission_ids: form.permissionIds,
         },
@@ -850,6 +911,7 @@ const AdminUsersPanel: React.FC = () => {
           form={form}
           roles={roles}
           permissions={permissions}
+          people={people}
           setForm={setForm}
           error={mutationError}
           loading={createUser.isPending}
@@ -865,6 +927,7 @@ const AdminUsersPanel: React.FC = () => {
           form={form}
           roles={roles}
           permissions={permissions}
+          people={people}
           setForm={setForm}
           error={mutationError}
           loading={updateUser.isPending}

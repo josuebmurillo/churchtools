@@ -6,10 +6,20 @@ import LoginPage from './pages/LoginPage'
 import { withQueryClientProvider } from './utils/withQueryClientProvider'
 import SessionExpiredDialog from './components/SessionExpiredDialog'
 import { SESSION_EXPIRED_EVENT, resetSessionExpired, startSessionKeeper } from './services/session'
-import { clearAuthToken, clearAuthUser, fetchCurrentUser, getAllowedVariants, setAuthUser, type AppVariant } from './services/api'
+import {
+  canUseBuild,
+  clearAuthToken,
+  clearAuthUser,
+  fetchCurrentUser,
+  getAllowedVariants,
+  getAuthUser,
+  setAuthUser,
+  type BuildVariant,
+} from './services/api'
+import VolunteerApp from './pages/VolunteerApp'
 const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
-const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as AppVariant
+const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as BuildVariant
 
 const MusicAppWithProvider = withQueryClientProvider((props: { onLogout: () => void }) => (
   <Suspense fallback={<div className="loading">Cargando módulo de música…</div>}>
@@ -50,7 +60,7 @@ const App = () => {
           handleLogout()
           return
         }
-        if (!allowedVariants.includes(APP_VARIANT)) {
+        if (!canUseBuild(allowedVariants, APP_VARIANT)) {
           handleLogout()
         }
       })
@@ -98,7 +108,11 @@ const App = () => {
       {APP_VARIANT === 'music' ? (
         <MusicAppWithProvider onLogout={handleLogout} />
       ) : (
-        <AdminApp onLogout={handleLogout} />
+        getAllowedVariants(getAuthUser()?.roles ?? []).includes('admin') ? (
+          <AdminApp onLogout={handleLogout} />
+        ) : (
+          <VolunteerApp onLogout={handleLogout} />
+        )
       )}
       {sessionExpired && (
         <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={logoutFromDialog} />

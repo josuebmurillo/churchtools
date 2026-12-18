@@ -9,12 +9,15 @@ import {
   getAppBaseUrl,
   getRoleVariant,
   setAuthUser,
+  buildForVariant,
+  canUseBuild,
   type AppVariant,
+  type BuildVariant,
 } from '../services/api'
 
 type LoginPageProps = {
   onLogin: () => void
-  variant: AppVariant
+  variant: BuildVariant
 }
 
 /**
@@ -26,10 +29,10 @@ type Mode = 'login' | 'invite' | 'setup'
 
 type InvitationInfo = { email: string | null; roles: string[]; expires_at: string }
 
-const variantCopy: Record<AppVariant, { title: string; subtitle: string }> = {
+const variantCopy: Record<BuildVariant, { title: string; subtitle: string }> = {
   admin: {
     title: 'Administración',
-    subtitle: 'Gestiona ministerios, personas, calendario y métricas.',
+    subtitle: 'Gestiona ministerios, personas y calendario, o revisa tu agenda de voluntario.',
   },
   music: {
     title: 'Música',
@@ -185,10 +188,10 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
           : 'Tu usuario no tiene acceso a ningún módulo. Pide permisos a un administrador.'
       )
     }
-    if (!allowedVariants.includes(variant)) {
+    if (!canUseBuild(allowedVariants, variant)) {
       throw new Error(
         afterSignup
-          ? `Tu cuenta se creó, pero es para otro módulo. Entra desde la aplicación de ${allowedVariants.map((item) => variantCopy[item].title).join(' o ')}.`
+          ? `Tu cuenta se creó, pero es para otro módulo. Entra desde la aplicación de ${[...new Set(allowedVariants.map((item) => variantCopy[buildForVariant(item)].title))].join(' o ')}.`
           : `Tu usuario no tiene acceso al módulo de ${variantCopy[variant].title}.`
       )
     }
@@ -266,7 +269,7 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
     .map((role) => getRoleVariant(role))
     .filter((item): item is AppVariant => Boolean(item))
   const otherAppUrl =
-    invitation && invitationVariants.length > 0 && !invitationVariants.includes(variant)
+    invitation && invitationVariants.length > 0 && !canUseBuild(invitationVariants, variant)
       ? `${getAppBaseUrl(invitationVariants[0])}/?${INVITATION_PARAM}=${encodeURIComponent(invitationCode)}`
       : ''
 
@@ -304,7 +307,7 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
               <span>Vence el {formatExpiry(invitation.expires_at)}</span>
               {otherAppUrl && (
                 <span className="login-invitation__warn">
-                  Esta invitación es para la app de {variantCopy[invitationVariants[0]].title}.{' '}
+                  Esta invitación es para la app de {variantCopy[buildForVariant(invitationVariants[0])].title}.{' '}
                   <a href={otherAppUrl}>Abrirla allí</a>
                 </span>
               )}
