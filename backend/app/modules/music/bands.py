@@ -4,7 +4,8 @@
 - Disponibilidad (``/availability``): días que cada músico marca como no disponibles.
 - Rol (``/band-schedule``): quién toca qué en cada culto del mes. La sugerencia reparte los
   puestos entre quienes están disponibles, de forma pareja; quien tiene ``music:rol`` la ajusta
-  y la guarda culto por culto.
+  y la guarda culto por culto. Cada culto puede llevar su propia cantidad de puestos (voces,
+  dirección, instrumentos) y puestos con invitados: gente que no tiene ficha en la app.
 
 Permisos (ver app/core/permissions.py): marcar la propia disponibilidad pide
 ``music:disponibilidad``; ver integrantes y el rol basta con cualquier permiso de música; crear el
@@ -15,7 +16,7 @@ from datetime import date as date_type
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, false
 
 from app.core.db import SessionLocal
@@ -26,8 +27,11 @@ from app.modules.security.router import UserModel, get_current_user
 
 router = APIRouter()
 
-# Puestos de una banda y cuántas personas lleva cada uno en un culto.
+# Puestos de una banda y cuántas personas lleva cada uno en un culto, si el culto no define los
+# suyos. Cada culto puede cambiar la cantidad (de 0 a MAX_PER_POSITION).
+MAX_PER_POSITION = 12
 BAND_POSITIONS: dict[str, int] = {
+    "Dirección": 1,
     "Voz principal": 1,
     "Coros": 2,
     "Teclado": 1,
@@ -62,10 +66,23 @@ class BandAssignmentModel(Base):
     __table_args__ = (UniqueConstraint("event_id", "person_id", name="uq_band_assignment_person"),)
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(Integer, nullable=False, index=True)
-    person_id = Column(Integer, nullable=False)
+    # Vacío si es un invitado (guest_name): alguien que no tiene ficha en la app.
+    person_id = Column(Integer, nullable=True)
+    guest_name = Column(String, nullable=True)
     instrument = Column(String, nullable=False)
     # Toca aunque marcó el día como no disponible: quien arma el rol lo acordó con la persona.
     agreed = Column(Boolean, nullable=False, default=False, server_default=false())
+
+
+class BandEventPositionModel(Base):
+    """Cuántas personas lleva cada puesto en un culto. Sin filas, el culto usa BAND_POSITIONS."""
+
+    __tablename__ = "band_event_positions"
+    __table_args__ = (UniqueConstraint("event_id", "instrument", name="uq_band_event_position"),)
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(Integer, nullable=False, index=True)
+    instrument = Column(String, nullable=False)
+    count = Column(Integer, nullable=False)
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +142,9 @@ class SuggestPayload(BaseModel):
 
 
 class AssignmentPayload(BaseModel):
-    person_id: int
+    # Un integrante del equipo (person_id) o un invitado sin ficha en la app (guest_name).
+    person_id: Optional[int] = None
+    guest_name: Optional[str] = None
     instrument: str
     # Quien arma el rol confirma que lo habló con la persona: va a tocar aunque marcó el día
     # como no disponible.
@@ -136,9 +155,46 @@ class AssignmentPayload(BaseModel):
     def _instrument(cls, value: str) -> str:
         return _check_instruments([value])[0]
 
+    @field_validator("guest_name")
+    @classmethod
+    def _guest_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = " ".join(value.split())
+        if len(value) > 80:
+            raise ValueError("El nombre del invitado es demasiado largo (máximo 80 caracteres).")
+        return value or None
+
+    @model_validator(mode="after")
+    def _who(self):
+        if (self.person_id is None) == (self.guest_name is None):
+            raise ValueError("Cada puesto lleva un integrante (person_id) o un invitado (guest_name).")
+        if self.guest_name is not None:
+            self.agreed = False
+        return self
+
+
+class PositionPayload(BaseModel):
+    instrument: str
+    count: int
+
+    @field_validator("instrument")
+    @classmethod
+    def _instrument(cls, value: str) -> str:
+        return _check_instruments([value])[0]
+
+    @field_validator("count")
+    @classmethod
+    def _count(cls, value: int) -> int:
+        if not 0 <= value <= MAX_PER_POSITION:
+            raise ValueError(f"Cada puesto lleva entre 0 y {MAX_PER_POSITION} personas.")
+        return value
+
 
 class BandPayload(BaseModel):
     assignments: list[AssignmentPayload]
+    # Cuántas personas lleva cada puesto en este culto. Sin enviar, se conservan las que tenga.
+    positions: Optional[list[PositionPayload]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +417,38 @@ def _check_month_or_422(month: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def positions_by_event(db, event_ids: list[int]) -> dict[int, dict[str, int]]:
+    """Puestos propios de cada culto (solo los cultos que los definieron)."""
+    if not event_ids:
+        return {}
+    rows = db.query(BandEventPositionModel).filter(BandEventPositionModel.event_id.in_(event_ids)).all()
+    result: dict[int, dict[str, int]] = {}
+    for row in rows:
+        result.setdefault(row.event_id, {})[row.instrument] = row.count
+    return result
+
+
+def positions_list(counts: Optional[dict[str, int]]) -> list[dict]:
+    """Puestos de un culto en el orden de INSTRUMENTS (los que no definió cuentan 0)."""
+    if counts is None:
+        counts = BAND_POSITIONS
+    return [{"instrument": name, "count": counts.get(name, 0)} for name in INSTRUMENTS]
+
+
+def serialize_assignment(item: BandAssignmentModel, names: dict[int, str], off_that_day: dict) -> dict:
+    guest = item.person_id is None
+    return {
+        "person_id": item.person_id,
+        "guest_name": item.guest_name,
+        "guest": guest,
+        "name": item.guest_name if guest else names.get(item.person_id, ""),
+        "instrument": item.instrument,
+        # Marcó el día como no disponible (después de armarse el rol, o antes si se acordó).
+        "unavailable": (not guest) and item.person_id in off_that_day,
+        "agreed": bool(item.agreed),
+    }
+
+
 def schedule_for_month(db, month: str) -> dict:
     events = worship_events(db, month)
     event_ids = [event.id for event in events]
@@ -370,45 +458,39 @@ def schedule_for_month(db, month: str) -> dict:
         if event_ids
         else []
     )
+    own_positions = positions_by_event(db, event_ids)
     off = unavailable_days(db, start, end)
     names = person_names(db, (item.person_id for item in saved))
-    by_event: dict[int, list[dict]] = {}
+    by_event: dict[int, list[BandAssignmentModel]] = {}
     for item in saved:
         by_event.setdefault(item.event_id, []).append(item)
     result = []
     for event in events:
         day = event_day(event)
-        assignments = [
-            {
-                "person_id": item.person_id,
-                "name": names.get(item.person_id, ""),
-                "instrument": item.instrument,
-                # Marcó el día como no disponible (después de armarse el rol, o antes si se acordó).
-                "unavailable": day in off.get(item.person_id, set()),
-                "agreed": bool(item.agreed),
-            }
-            for item in by_event.get(event.id, [])
-        ]
-        result.append(event_entry(event, assignments, saved=bool(assignments)))
+        off_that_day = {pid for pid, days in off.items() if day in days}
+        assignments = [serialize_assignment(item, names, off_that_day) for item in by_event.get(event.id, [])]
+        positions = positions_list(own_positions.get(event.id))
+        result.append(event_entry(event, assignments, positions, saved=bool(assignments)))
     return {"month": month, "positions": list_band_positions(), "events": result}
 
 
-def event_entry(event: EventModel, assignments: list[dict], saved: bool) -> dict:
+def event_entry(event: EventModel, assignments: list[dict], positions: list[dict], saved: bool) -> dict:
     order = {name: index for index, name in enumerate(INSTRUMENTS)}
     assignments = sorted(assignments, key=lambda item: (order.get(item["instrument"], 99), item["name"]))
     filled: dict[str, int] = {}
     for item in assignments:
         filled[item["instrument"]] = filled.get(item["instrument"], 0) + 1
     missing = [
-        {"instrument": name, "count": count - filled.get(name, 0)}
-        for name, count in BAND_POSITIONS.items()
-        if filled.get(name, 0) < count
+        {"instrument": pos["instrument"], "count": pos["count"] - filled.get(pos["instrument"], 0)}
+        for pos in positions
+        if filled.get(pos["instrument"], 0) < pos["count"]
     ]
     return {
         "event_id": event.id,
         "name": event.name,
         "date": event.date,
         "saved": saved,
+        "positions": positions,
         "assignments": assignments,
         "missing": missing,
     }
@@ -449,6 +531,8 @@ def suggest_schedule(db, month: str, replace_saved: bool) -> dict:
     for entry in current["events"]:
         if entry["event_id"] in keep:
             for item in entry["assignments"]:
+                if item["person_id"] is None:  # invitado
+                    continue
                 load[item["person_id"]] = load.get(item["person_id"], 0) + 1
                 last_day[item["person_id"]] = max(last_day.get(item["person_id"], ""), entry["date"][:10])
 
@@ -463,8 +547,9 @@ def suggest_schedule(db, month: str, replace_saved: bool) -> dict:
         available = [m for m in musicians if day not in off.get(m.person_id, set())]
         used: set[int] = set()
         assignments: list[dict] = []
+        # Cada culto con sus propios puestos (o los de siempre).
         slots = sorted(
-            BAND_POSITIONS.items(),
+            ((pos["instrument"], pos["count"]) for pos in entry["positions"] if pos["count"] > 0),
             key=lambda pair: sum(1 for m in available if pair[0] in instruments_of(m)),
         )
         for instrument, count in slots:
@@ -488,13 +573,15 @@ def suggest_schedule(db, month: str, replace_saved: bool) -> dict:
                 assignments.append(
                     {
                         "person_id": chosen.person_id,
+                        "guest_name": None,
+                        "guest": False,
                         "name": names.get(chosen.person_id, ""),
                         "instrument": instrument,
                         "unavailable": False,
                         "agreed": False,
                     }
                 )
-        result.append(event_entry(event, assignments, saved=False))
+        result.append(event_entry(event, assignments, entry["positions"], saved=False))
 
     totals = sorted(
         ({"person_id": pid, "name": names.get(pid, ""), "count": count} for pid, count in load.items()),
@@ -516,10 +603,25 @@ def save_band(event_id: int, payload: BandPayload):
         if not event or not event.is_worship:
             raise HTTPException(status_code=404, detail="No existe ese culto.")
         day = event_day(event)
-        musicians = {m.person_id: m for m in db.query(MusicianModel).all()}
+        # Puestos del culto: los que vienen, o los que ya tenía (o los de siempre).
+        if payload.positions is not None:
+            counts = dict.fromkeys(INSTRUMENTS, 0)
+            counts.update({pos.instrument: pos.count for pos in payload.positions})
+        else:
+            counts = positions_by_event(db, [event_id]).get(event_id, dict(BAND_POSITIONS))
+        musicians ={m.person_id: m for m in db.query(MusicianModel).all()}
         names = person_names(db, (item.person_id for item in payload.assignments))
         seen: set[int] = set()
+        guests: set[str] = set()
         for item in payload.assignments:
+            if item.guest_name is not None:
+                key = item.guest_name.lower()
+                if key in guests:
+                    raise HTTPException(
+                        status_code=409, detail=f"{item.guest_name} ya tiene un puesto en este culto."
+                    )
+                guests.add(key)
+                continue
             name = names.get(item.person_id, f"La persona {item.person_id}")
             musician = musicians.get(item.person_id)
             if musician is None:
@@ -540,13 +642,34 @@ def save_band(event_id: int, payload: BandPayload):
                         "Si lo hablaron y sí va a tocar, confírmalo como acordado."
                     ),
                 )
+        filled: dict[str, int] = {}
+        for item in payload.assignments:
+            filled[item.instrument] = filled.get(item.instrument, 0) + 1
+        for instrument, used in filled.items():
+            allowed = counts.get(instrument, 0)
+            if used > allowed:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Hay {used} personas en {instrument}, pero el culto lleva {allowed}.",
+                )
         db.query(BandAssignmentModel).filter_by(event_id=event_id).delete()
         db.add_all(
             BandAssignmentModel(
-                event_id=event_id, person_id=item.person_id, instrument=item.instrument, agreed=item.agreed
+                event_id=event_id,
+                person_id=item.person_id,
+                guest_name=item.guest_name,
+                instrument=item.instrument,
+                agreed=item.agreed,
             )
             for item in payload.assignments
         )
+        if payload.positions is not None:
+            db.query(BandEventPositionModel).filter_by(event_id=event_id).delete()
+            if counts != {name: BAND_POSITIONS.get(name, 0) for name in INSTRUMENTS}:
+                db.add_all(
+                    BandEventPositionModel(event_id=event_id, instrument=name, count=count)
+                    for name, count in counts.items()
+                )
         db.commit()
         month = day[:7]
         entry = next(e for e in schedule_for_month(db, month)["events"] if e["event_id"] == event_id)

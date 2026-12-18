@@ -3,6 +3,9 @@ import {
   availabilityForDay,
   eligibleMusicians,
   loadOf,
+  missingOf,
+  positionsOf,
+  resizePosition,
   monthLabel,
   monthWeeks,
   shiftMonth,
@@ -92,5 +95,47 @@ describe('disponibilidad por culto', () => {
     expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-20', off, new Set()).map((m) => m.name)).toEqual(['Beto'])
     expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-20', off, new Set([2]))).toEqual([])
     expect(unavailableMusiciansFor(team, 'Bajo', '2026-12-27', off, new Set())).toEqual([])
+  })
+})
+
+describe('puestos por culto', () => {
+  const defaults = [
+    { instrument: 'Dirección', count: 1 },
+    { instrument: 'Coros', count: 2 },
+  ]
+
+  it('usa los puestos del culto o los de siempre', () => {
+    const event = { event_id: 1, name: 'Culto', date: '', saved: false, assignments: [], missing: [] }
+    expect(positionsOf(event, defaults)).toBe(defaults)
+    const own = [{ instrument: 'Coros', count: 4 }]
+    expect(positionsOf({ ...event, positions: own }, defaults)).toBe(own)
+  })
+
+  it('suma y quita lugares entre 0 y 12', () => {
+    expect(resizePosition(defaults, 'Coros', 1)[1].count).toBe(3)
+    expect(resizePosition(defaults, 'Dirección', -5)[0].count).toBe(0)
+    expect(resizePosition([{ instrument: 'Coros', count: 12 }], 'Coros', 1)[0].count).toBe(12)
+  })
+
+  it('cuenta lo que falta, con invitados incluidos', () => {
+    const assignments = [{ person_id: null, guest: true, name: 'Visita', instrument: 'Coros' }]
+    expect(missingOf(defaults, assignments)).toEqual([
+      { instrument: 'Dirección', count: 1 },
+      { instrument: 'Coros', count: 1 },
+    ])
+  })
+
+  it('los invitados no suman carga', () => {
+    const events = [
+      {
+        event_id: 1,
+        name: 'Culto',
+        date: '',
+        saved: true,
+        missing: [],
+        assignments: [{ person_id: null, guest: true, name: 'Visita', instrument: 'Coros' }],
+      },
+    ]
+    expect(loadOf(events).size).toBe(0)
   })
 })

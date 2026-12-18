@@ -217,6 +217,8 @@ def test_guardar_banda_valida_y_marca_cambios(client):
             "instrument": "Bajo",
             "unavailable": True,
             "agreed": True,
+            "guest": False,
+            "guest_name": None,
         }
 
         band = {"assignments": [{"person_id": dani["id"], "instrument": "Batería"}]}
@@ -253,4 +255,72 @@ def test_sugerencia_no_toca_cultos_pasados(client):
         entry = next(e for e in plan["events"] if e["event_id"] == culto["id"])
         assert entry["assignments"] == [] and entry["saved"] is False
     finally:
+        client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)
+
+
+def test_invitados_y_puestos_por_culto(client):
+    staff = _staff(client)
+    admin = _account(client, "music_admin")
+    month = _month()
+    culto = _culto(client, staff, f"{month}-12")
+    otro = _culto(client, staff, f"{month}-19")
+    voz = _person(client, staff, "Voz")
+    body = {"person_id": voz["id"], "instruments": ["Voz principal", "Coros"]}
+    musician = _ok(client.post("/api/music/musicians", json=body, headers=admin))
+    url = f"/api/music/band-schedule/{culto['id']}"
+    try:
+        # Este culto lleva 3 voces principales, 2 en dirección y nada de batería.
+        positions = [
+            {"instrument": "Voz principal", "count": 3},
+            {"instrument": "Dirección", "count": 2},
+            {"instrument": "Batería", "count": 0},
+        ]
+        band = {
+            "positions": positions,
+            "assignments": [
+                {"person_id": voz["id"], "instrument": "Voz principal"},
+                {"guest_name": "  Pastor   invitado ", "instrument": "Voz principal"},
+                {"guest_name": "Directora visitante", "instrument": "Dirección"},
+            ],
+        }
+        saved = _ok(client.put(url, json=band, headers=admin))
+        counts = {pos["instrument"]: pos["count"] for pos in saved["positions"]}
+        assert counts["Voz principal"] == 3 and counts["Dirección"] == 2 and counts["Batería"] == 0
+        assert counts["Coros"] == 0  # lo que no se envía no lleva a nadie
+        guests = [item for item in saved["assignments"] if item["guest"]]
+        assert sorted(item["name"] for item in guests) == ["Directora visitante", "Pastor invitado"]
+        assert all(item["person_id"] is None for item in guests)
+        missing = {item["instrument"]: item["count"] for item in saved["missing"]}
+        assert missing == {"Voz principal": 1, "Dirección": 1}
+
+        # Más personas que puestos: 422. El mismo invitado dos veces: 409.
+        too_many = {
+            "positions": [{"instrument": "Dirección", "count": 1}],
+            "assignments": band["assignments"],
+        }
+        too_many["assignments"] = [*band["assignments"], {"guest_name": "Otra", "instrument": "Dirección"}]
+        assert client.put(url, json=too_many, headers=admin).status_code == 422
+        twice = {
+            "assignments": [
+                {"guest_name": "Ana Visita", "instrument": "Voz principal"},
+                {"guest_name": "ana visita", "instrument": "Dirección"},
+            ]
+        }
+        assert client.put(url, json=twice, headers=admin).status_code == 409
+        # Ni integrante ni invitado, o los dos a la vez: 422.
+        nobody = {"assignments": [{"instrument": "Bajo"}]}
+        assert client.put(url, json=nobody, headers=admin).status_code == 422
+        both = {"assignments": [{"person_id": voz["id"], "guest_name": "X", "instrument": "Bajo"}]}
+        assert client.put(url, json=both, headers=admin).status_code == 422
+
+        # Sin enviar puestos se conservan los del culto; la sugerencia los respeta en los demás.
+        kept = _ok(client.put(url, json={"assignments": band["assignments"]}, headers=admin))
+        assert {p["instrument"]: p["count"] for p in kept["positions"]}["Voz principal"] == 3
+        plan = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
+        entries = {entry["event_id"]: entry for entry in plan["events"]}
+        assert entries[culto["id"]]["assignments"] == kept["assignments"]
+        defaults = {p["instrument"]: p["count"] for p in entries[otro["id"]]["positions"]}
+        assert defaults["Dirección"] == 1 and defaults["Coros"] == 2
+    finally:
+        client.put(url, json={"assignments": [], "positions": []}, headers=admin)
         client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)

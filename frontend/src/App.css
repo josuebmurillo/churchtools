@@ -6538,3 +6538,119 @@ textarea {
   margin: 0 0 12px;
   font-weight: 600;
 }
+
+/* Crear rol: puestos agrupados, cantidad variable e invitados */
+.band-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.band-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.band-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.band-stepper button {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.band-stepper button:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.band-stepper button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.band-stepper span {
+  min-width: 20px;
+  text-align: center;
+  color: var(--text);
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr;
+}
+
+.band-slots--grouped li.is-guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.band-guest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.band-guest small,
+.band-guest-tag {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.band-guest small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 0.7rem;
+}
+
+.band-guest__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-guest__remove:hover {
+  background: var(--surface-muted);
+  color: var(--danger);
+}
+
+.band-add-position {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.band-card__guests {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.band-slots--grouped .band-slots__agreed,
+.band-slots--grouped .band-slots__warn {
+  grid-column: 1 / -1;
+}

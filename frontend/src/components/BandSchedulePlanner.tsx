@@ -10,6 +10,9 @@ import {
   availabilityForDay,
   eligibleMusicians,
   loadOf,
+  missingOf,
+  positionsOf,
+  resizePosition,
   monthKeyOf,
   monthLabel,
   shiftMonth,
@@ -44,16 +47,10 @@ const dayLabel = (date: string) => {
   return DAY_FORMAT.format(new Date(year, month - 1, day))
 }
 
-/** Puestos que faltan, calculados en pantalla mientras se edita. */
-const missingOf = (positions: BandPosition[], assignments: BandAssignment[]) =>
-  positions
-    .map((position) => ({
-      instrument: position.instrument,
-      count: position.count - assignments.filter((item) => item.instrument === position.instrument).length,
-    }))
-    .filter((item) => item.count > 0)
-
 type Tab = 'rol' | 'integrantes'
+
+/** Valor de la lista de un puesto que pide el nombre de un invitado. */
+const GUEST = '__invitado'
 
 const BandSchedulePlanner = () => {
   const [tab, setTab] = useState<Tab>('rol')
@@ -125,29 +122,56 @@ const BandSchedulePlanner = () => {
     }
   }
 
-  const updateEvent = (eventId: number, assignments: BandAssignment[]) => {
+  const updateEvent = (eventId: number, assignments: BandAssignment[], positions?: BandPosition[]) => {
     setSchedule((current) =>
       current
         ? {
             ...current,
-            events: current.events.map((event) =>
-              event.event_id === eventId
-                ? { ...event, assignments, missing: missingOf(current.positions, assignments) }
-                : event
-            ),
+            events: current.events.map((event) => {
+              if (event.event_id !== eventId) return event
+              const nextPositions = positions ?? positionsOf(event, current.positions)
+              return {
+                ...event,
+                positions: nextPositions,
+                assignments,
+                missing: missingOf(nextPositions, assignments),
+              }
+            }),
           }
         : current
     )
     setDirty((current) => new Set(current).add(eventId))
   }
 
-  const setSlot = (event: BandEvent, instrument: string, index: number, personId: number | null) => {
+  /** Suma o quita un lugar en un puesto del culto; al quitar, sale quien estaba en el último. */
+  const resizeSlot = (event: BandEvent, instrument: string, delta: number) => {
+    if (!schedule) return
+    const positions = resizePosition(positionsOf(event, schedule.positions), instrument, delta)
+    const allowed = positions.find((position) => position.instrument === instrument)?.count ?? 0
+    const same = event.assignments.filter((item) => item.instrument === instrument)
+    const others = event.assignments.filter((item) => item.instrument !== instrument)
+    updateEvent(event.event_id, [...others, ...same.slice(0, allowed)], positions)
+  }
+
+  /** value: '' (vaciar), el id de un integrante o GUEST (pedir el nombre de un invitado). */
+  const setSlot = (event: BandEvent, instrument: string, index: number, value: string) => {
     const sameInstrument = event.assignments.filter((item) => item.instrument === instrument)
     const others = event.assignments.filter((item) => item.instrument !== instrument)
     const previous = sameInstrument[index]
-    if (previous && previous.person_id === personId) return
     let next = sameInstrument.filter((item) => item !== previous)
-    if (personId !== null) {
+    if (value === GUEST) {
+      const typed = window.prompt(`${instrument} · ${dayLabel(event.date)}\n\nNombre del invitado (no tiene cuenta en la app):`)
+      const guestName = typed?.split(/\s+/).filter(Boolean).join(' ')
+      if (!guestName) return
+      if (event.assignments.some((item) => item.guest && item.name.toLowerCase() === guestName.toLowerCase())) {
+        setMessage({ kind: 'error', text: `${guestName} ya tiene un puesto en ese culto.` })
+        return
+      }
+      const chosen: BandAssignment = { person_id: null, guest_name: guestName, guest: true, name: guestName, instrument }
+      next = [...next.slice(0, index), chosen, ...next.slice(index)]
+    } else if (value) {
+      const personId = Number(value)
+      if (previous && previous.person_id === personId) return
       const musician = musicians.find((item) => item.person_id === personId)
       const name = musician?.name ?? ''
       const day = event.date.slice(0, 10)
@@ -179,11 +203,12 @@ const BandSchedulePlanner = () => {
       if (!event) continue
       try {
         const result = await sendJson<BandEvent>(`/band-schedule/${eventId}`, 'PUT', {
-          assignments: event.assignments.map(({ person_id, instrument, agreed }) => ({
-            person_id,
-            instrument,
-            agreed: Boolean(agreed),
-          })),
+          positions: positionsOf(event, schedule.positions),
+          assignments: event.assignments.map((item) =>
+            item.person_id === null
+              ? { guest_name: item.guest_name ?? item.name, instrument: item.instrument }
+              : { person_id: item.person_id, instrument: item.instrument, agreed: Boolean(item.agreed) }
+          ),
         })
         saved.push(result)
       } catch (err) {
@@ -330,7 +355,8 @@ const BandSchedulePlanner = () => {
                     unavailable={unavailable}
                     isDirty={dirty.has(event.event_id)}
                     busy={busy}
-                    onSlot={(instrument, index, personId) => setSlot(event, instrument, index, personId)}
+                    onSlot={(instrument, index, value) => setSlot(event, instrument, index, value)}
+                    onResize={(instrument, delta) => resizeSlot(event, instrument, delta)}
                     onSave={() => void saveEvents([event.event_id])}
                   />
                 ))}
@@ -369,14 +395,19 @@ type BandCardProps = {
   unavailable: UnavailableDay[]
   isDirty: boolean
   busy: boolean
-  onSlot: (instrument: string, index: number, personId: number | null) => void
+  onSlot: (instrument: string, index: number, value: string) => void
+  onResize: (instrument: string, delta: number) => void
   onSave: () => void
 }
 
-const BandCard = ({ event, positions, musicians, unavailable, isDirty, busy, onSlot, onSave }: BandCardProps) => {
+const BandCard = ({ event, positions, musicians, unavailable, isDirty, busy, onSlot, onResize, onSave }: BandCardProps) => {
   const day = event.date.slice(0, 10)
   const team = availabilityForDay(musicians, day, unavailable)
-  const taken = new Set(event.assignments.map((item) => item.person_id))
+  const taken = new Set(event.assignments.flatMap((item) => (item.person_id === null ? [] : [item.person_id])))
+  const eventPositions = positionsOf(event, positions)
+  const slots = slotsOf(eventPositions, event.assignments)
+  const unused = eventPositions.filter((position) => position.count === 0)
+  const guests = event.assignments.filter((item) => item.guest).length
   const past = day < toLocalDateKey(new Date())
   const status = isDirty ? 'Sin guardar' : event.saved ? 'Guardado' : past ? 'Ya pasó' : 'Sin rol'
   return (
@@ -388,47 +419,117 @@ const BandCard = ({ event, positions, musicians, unavailable, isDirty, busy, onS
         </div>
         <span className={`band-status band-status--${isDirty ? 'dirty' : event.saved ? 'saved' : 'empty'}`}>{status}</span>
       </div>
-      <ul className="band-slots">
-        {slotsOf(positions, event.assignments).map(({ instrument, index, assignment }) => {
-          const options = eligibleMusicians(musicians, instrument, day, unavailable, taken)
-          const offOptions = unavailableMusiciansFor(musicians, instrument, day, unavailable, taken)
-          const clash = assignment?.unavailable && !assignment.agreed
-          return (
-            <li key={`${instrument}-${index}`} className={assignment ? '' : 'is-empty'}>
-              <span className="band-slots__instrument">{instrument}</span>
-              <select
-                className={`input ${clash ? 'is-warning' : ''}`}
-                value={assignment?.person_id ?? ''}
-                aria-label={`${instrument} ${index + 1}, ${dayLabel(event.date)}`}
-                onChange={(change) => onSlot(instrument, index, change.target.value ? Number(change.target.value) : null)}
-              >
-                <option value="">— Sin asignar —</option>
-                {assignment && <option value={assignment.person_id}>{assignment.name}</option>}
-                {options.length > 0 && (
-                  <optgroup label="Disponibles">
-                    {options.map((musician) => (
-                      <option key={musician.person_id} value={musician.person_id}>
-                        {musician.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {offOptions.length > 0 && (
-                  <optgroup label="No disponibles (solo si lo acordaron)">
-                    {offOptions.map((musician) => (
-                      <option key={musician.person_id} value={musician.person_id}>
-                        {musician.name} · no disponible
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-              {assignment?.agreed && <small className="band-slots__agreed">Acordado: toca aunque marcó el día como no disponible</small>}
-              {clash && <small className="band-slots__warn">Marcó este día como no disponible después de armar el rol</small>}
-            </li>
-          )
-        })}
-      </ul>
+      <div className="band-groups">
+        {eventPositions
+          .filter((position) => position.count > 0)
+          .map((position) => (
+            <div key={position.instrument} className="band-group">
+              <div className="band-group__head">
+                <span>{position.instrument}</span>
+                <div className="band-stepper" role="group" aria-label={`Cuántos en ${position.instrument}`}>
+                  <button
+                    type="button"
+                    aria-label={`Quitar un lugar en ${position.instrument}`}
+                    disabled={busy}
+                    onClick={() => onResize(position.instrument, -1)}
+                  >
+                    −
+                  </button>
+                  <span>{position.count}</span>
+                  <button
+                    type="button"
+                    aria-label={`Sumar un lugar en ${position.instrument}`}
+                    disabled={busy || position.count >= 12}
+                    onClick={() => onResize(position.instrument, 1)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <ul className="band-slots band-slots--grouped">
+                {slots
+                  .filter((slot) => slot.instrument === position.instrument)
+                  .map(({ instrument, index, assignment }) => {
+                    const label = `${instrument} ${index + 1}, ${dayLabel(event.date)}`
+                    if (assignment?.guest) {
+                      return (
+                        <li key={`${instrument}-${index}`} className="is-guest">
+                          <span className="band-guest">
+                            {assignment.name}
+                            <small>Invitado</small>
+                          </span>
+                          <button
+                            type="button"
+                            className="band-guest__remove"
+                            aria-label={`Quitar a ${assignment.name} de ${label}`}
+                            onClick={() => onSlot(instrument, index, '')}
+                          >
+                            ✕
+                          </button>
+                        </li>
+                      )
+                    }
+                    const options = eligibleMusicians(musicians, instrument, day, unavailable, taken)
+                    const offOptions = unavailableMusiciansFor(musicians, instrument, day, unavailable, taken)
+                    const clash = assignment?.unavailable && !assignment.agreed
+                    return (
+                      <li key={`${instrument}-${index}`} className={assignment ? '' : 'is-empty'}>
+                        <select
+                          className={`input ${clash ? 'is-warning' : ''}`}
+                          value={assignment?.person_id ?? ''}
+                          aria-label={label}
+                          onChange={(change) => onSlot(instrument, index, change.target.value)}
+                        >
+                          <option value="">— Sin asignar —</option>
+                          {assignment && <option value={assignment.person_id ?? ''}>{assignment.name}</option>}
+                          {options.length > 0 && (
+                            <optgroup label="Disponibles">
+                              {options.map((musician) => (
+                                <option key={musician.person_id} value={musician.person_id}>
+                                  {musician.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {offOptions.length > 0 && (
+                            <optgroup label="No disponibles (solo si lo acordaron)">
+                              {offOptions.map((musician) => (
+                                <option key={musician.person_id} value={musician.person_id}>
+                                  {musician.name} · no disponible
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          <option value={GUEST}>+ Invitado (sin cuenta)…</option>
+                        </select>
+                        {assignment?.agreed && (
+                          <small className="band-slots__agreed">Acordado: toca aunque marcó el día como no disponible</small>
+                        )}
+                        {clash && <small className="band-slots__warn">Marcó este día como no disponible después de armar el rol</small>}
+                      </li>
+                    )
+                  })}
+              </ul>
+            </div>
+          ))}
+        {unused.length > 0 && (
+          <select
+            className="input band-add-position"
+            value=""
+            disabled={busy}
+            aria-label={`Agregar un puesto, ${dayLabel(event.date)}`}
+            onChange={(change) => change.target.value && onResize(change.target.value, 1)}
+          >
+            <option value="">+ Agregar puesto…</option>
+            {unused.map((position) => (
+              <option key={position.instrument} value={position.instrument}>
+                {position.instrument}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {guests > 0 && <p className="band-card__guests">{guests} invitado(s) sin cuenta en la app</p>}
       <details className="band-card__team">
         <summary>
           <span className="band-card__count is-ok">{team.available.length} disponibles</span>

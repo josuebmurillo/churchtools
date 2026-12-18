@@ -40,8 +40,10 @@ La app de músicos tiene dos roles. Cada uno trae sus permisos la primera vez qu
 | `music_admin` (Músicos admin) | lo anterior + `music:canciones`, `music:rol` | Además, editar canciones, definir integrantes e instrumentos y **crear el rol** mensual |
 
 - **Disponibilidad:** cada músico marca en el calendario los días que no puede tocar. La cuenta tiene que estar vinculada a su ficha de persona.
-- **Crear rol:** "Sugerir rol" reparte los puestos de cada culto del mes (Voz principal, 2 Coros, Teclado, Guitarra eléctrica, Guitarra acústica, Bajo y Batería) entre los integrantes que tocan ese instrumento y están disponibles, de forma pareja. Los cultos que ya pasaron y los ya guardados se conservan (salvo que se marque "Rehacer también los cultos ya guardados"). Cada puesto se puede cambiar antes de guardar.
+- **Crear rol:** "Sugerir rol" reparte los puestos de cada culto del mes (por defecto: Dirección, Voz principal, 2 Coros, Teclado, Guitarra eléctrica, Guitarra acústica, Bajo y Batería) entre los integrantes que tocan ese instrumento y están disponibles, de forma pareja. Los cultos que ya pasaron y los ya guardados se conservan (salvo que se marque "Rehacer también los cultos ya guardados"). Cada puesto se puede cambiar antes de guardar.
 - En cada culto se ve cuántos y quiénes del equipo están disponibles y quiénes no.
+- **Puestos variables:** cada culto puede llevar su propia cantidad en cada puesto (de 0 a 12), con los botones − / + o "+ Agregar puesto". Se guardan en `band_event_positions`; un culto sin puestos propios usa los de siempre.
+- **Invitados:** un puesto se puede llenar con el nombre de alguien que no tiene cuenta ni ficha en la app (`guest_name`). Los invitados no cuentan para repartir la carga ni para la disponibilidad.
 - Se puede poner a alguien que marcó el día como no disponible si quien arma el rol lo acordó con la persona por fuera de la app: la app pide confirmarlo y el puesto queda como **acordado** (`agreed`), visible para ambos.
 - Al guardar, el backend rechaza (409) a quien no está en el equipo, no toca ese instrumento o ya tiene otro puesto en ese culto, y a quien marcó el día como no disponible si no viene como acordado.
 - Si alguien marca un día como no disponible después de que se guardó el rol, el rol lo señala tanto al músico como a quien lo arma.

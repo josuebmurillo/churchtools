@@ -1,7 +1,10 @@
 // Disponibilidad de los músicos y rol mensual de bandas: tipos y cálculos que no dependen de la pantalla.
 
 export type BandAssignment = {
-  person_id: number
+  /** Vacío si es un invitado: alguien sin ficha en la app (ver guest_name). */
+  person_id: number | null
+  guest_name?: string | null
+  guest?: boolean
   name: string
   instrument: string
   /** Marcó el día como no disponible (después de armarse el rol, o antes si se acordó). */
@@ -15,6 +18,8 @@ export type BandEvent = {
   name: string
   date: string
   saved: boolean
+  /** Cuántas personas lleva cada puesto en este culto. */
+  positions?: BandPosition[]
   assignments: BandAssignment[]
   missing: Array<{ instrument: string; count: number }>
 }
@@ -152,7 +157,30 @@ export const slotsOf = (
 export const loadOf = (events: BandEvent[]): Map<number, number> => {
   const load = new Map<number, number>()
   events.forEach((event) =>
-    event.assignments.forEach((item) => load.set(item.person_id, (load.get(item.person_id) ?? 0) + 1))
+    event.assignments.forEach((item) => {
+      if (item.person_id !== null) load.set(item.person_id, (load.get(item.person_id) ?? 0) + 1)
+    })
   )
   return load
 }
+
+/** Puestos del culto: los suyos, o los de siempre si no tiene. */
+export const positionsOf = (event: BandEvent, fallback: BandPosition[]): BandPosition[] =>
+  event.positions ?? fallback
+
+/** Cambia en `delta` la cantidad de personas de un puesto (entre 0 y 12). */
+export const resizePosition = (positions: BandPosition[], instrument: string, delta: number): BandPosition[] =>
+  positions.map((position) =>
+    position.instrument === instrument
+      ? { ...position, count: Math.min(12, Math.max(0, position.count + delta)) }
+      : position
+  )
+
+/** Lo que falta cubrir según los puestos del culto. */
+export const missingOf = (positions: BandPosition[], assignments: BandAssignment[]) =>
+  positions
+    .map((position) => ({
+      instrument: position.instrument,
+      count: position.count - assignments.filter((item) => item.instrument === position.instrument).length,
+    }))
+    .filter((item) => item.count > 0)

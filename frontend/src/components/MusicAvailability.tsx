@@ -10,6 +10,7 @@ import {
   monthLabel,
   monthWeeks,
   shiftMonth,
+  positionsOf,
   slotsOf,
   type BandEvent,
   type BandSchedule,
@@ -235,7 +236,8 @@ const MusicAvailability = () => {
                 .filter((event) => event.saved && (showPast || event.date.slice(0, 10) >= todayKey))
                 .map((event) => {
                   const key = event.date.slice(0, 10)
-                  const me = event.assignments.find((item) => item.person_id === mine?.person_id)
+                  const myId = mine?.person_id ?? null
+                  const me = myId === null ? undefined : event.assignments.find((item) => item.person_id === myId)
                   const clash = me && offDays.has(key) && !me.agreed
                   return (
                     <li key={event.event_id} className={`band-card ${me ? 'is-mine' : ''} ${clash ? 'is-clash' : ''}`}>
@@ -250,13 +252,16 @@ const MusicAvailability = () => {
                         {me && <span className="band-status band-status--saved">Tocas: {me.instrument}</span>}
                       </div>
                       <ul className="band-slots band-slots--readonly">
-                        {slotsOf(schedule.positions, event.assignments).map(({ instrument, index, assignment }) => (
+                        {slotsOf(positionsOf(event, schedule.positions), event.assignments).map(({ instrument, index, assignment }) => (
                           <li
                             key={`${instrument}-${index}`}
-                            className={`${assignment ? '' : 'is-empty'} ${assignment && assignment.person_id === mine?.person_id ? 'is-me' : ''}`}
+                            className={`${assignment ? '' : 'is-empty'} ${assignment && myId !== null && assignment.person_id === myId ? 'is-me' : ''}`}
                           >
                             <span className="band-slots__instrument">{instrument}</span>
-                            <span>{assignment ? assignment.name : 'Sin asignar'}</span>
+                            <span>
+                              {assignment ? assignment.name : 'Sin asignar'}
+                              {assignment?.guest && <small className="band-guest-tag"> · invitado</small>}
+                            </span>
                           </li>
                         ))}
                       </ul>
