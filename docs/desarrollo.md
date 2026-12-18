@@ -79,10 +79,14 @@ Después nadie puede registrarse por su cuenta. Para sumar personas:
 | Trabajo | Qué hace |
 |---|---|
 | Backend | `ruff check app tests`, `pytest` con SQLite y otra vez con PostgreSQL 15 |
-| Frontend | `npm ci`, `npm run lint`, build de administración y de músicos |
+| Frontend | `npm ci`, `npm run lint`, `npm test` (Vitest), build de administración y de músicos |
 | Imágenes Docker | `docker build` del backend y de las dos apps (sin publicar) |
 
 Para correr lo mismo en local: `./scripts/test.sh` (backend y builds) y `docker compose build`.
+
+## Respaldos
+
+Ver [respaldos](respaldos.md): `scripts/backup_db.sh` (con rotación) y `scripts/restore_db.sh`.
 
 ## Datos
 
@@ -120,6 +124,10 @@ Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `arc
 - `backend/tests/test_no_duplicates.py`: un reporte de asistencia por culto; un espacio no se reserva dos veces en horarios que se cruzan.
 - `backend/tests/test_invitations.py`: registro solo por invitación, un solo uso, vencimiento, correo, primera cuenta.
 - `backend/tests/test_signed_files.py`: PDF y multipistas con sesión; URL firmadas.
+- `backend/tests/test_session.py`: renovación de sesión y cuentas desactivadas.
+- `backend/tests/test_event_audience.py`: a quién va un evento, "Mi agenda", confirmaciones e invitados individuales.
+- `backend/tests/test_business_rules.py`: reglas sin duplicados (roles, integrantes, canciones, asignaciones), horario de turnos y audiencia de comunicados.
+- Frontend: `npm test` (Vitest) prueba fechas locales, choque de reservas, horario del cronograma, estados de canciones, renovación de sesión, mensajes de error y vistas por rol (`src/**/*.test.ts`; configuración en `vitest.config.ts`).
 - Las pruebas crean usuarios con `backend/tests/helpers.py` (directo en la base, porque el registro ya no es libre).
 - Contra PostgreSQL: `CHURCH_DATABASE_URL=postgresql+psycopg2://... pytest`.
 

@@ -468,6 +468,9 @@ class DemoDataManager:
                         "ministry_id": ministry["id"],
                         "schedule": "Servicio principal" if is_worship else "Reunión",
                         "is_worship": is_worship,
+                        # Los cultos son para todos; las reuniones y actividades, para su ministerio
+                        # (así "Mi agenda" muestra a cada voluntario solo lo suyo).
+                        "audience": "general" if is_worship else "ministry",
                     },
                     expected={200, 201},
                 )

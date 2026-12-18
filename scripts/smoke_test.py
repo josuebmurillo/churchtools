@@ -24,6 +24,7 @@ MODULES = [
 # Una lectura representativa por módulo (requiere sesión con permisos de admin).
 READS = [
     "/people/people",
+    "/events/my-agenda",
     "/groups/small-groups",
     "/comms/announcements",
     "/ministries/ministries",
@@ -45,6 +46,8 @@ READS = [
 # Deben rechazar a quien no tiene sesión.
 MUST_REQUIRE_AUTH = [
     "/people/people",
+    "/events/my-agenda",
+    "/events/event-invitees/1",
     "/ministries/ministries",
     "/music/songs",
     "/pdfs/pdfs",
@@ -108,6 +111,13 @@ def main() -> int:
                 status, rows = call("GET", f"{base}{path}", token)
                 count = len(rows) if isinstance(rows, list) else "-"
                 check(status == 200, f"GET {path} ({status}) filas={count}")
+            # Invitados del primer evento (lista que ve el admin en el calendario).
+            status, events = call("GET", f"{base}/events/events", token)
+            if status == 200 and isinstance(events, list) and events:
+                event_id = events[0]["id"]
+                status, invitees = call("GET", f"{base}/events/event-invitees/{event_id}", token)
+                total = invitees.get("total", "-") if isinstance(invitees, dict) else "-"
+                check(status == 200, f"GET /events/event-invitees/{event_id} ({status}) invitados={total}")
 
     print()
     if failures:

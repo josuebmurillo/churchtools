@@ -20,6 +20,7 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | reports | todas | `admin:metricas` |
 | vendors | todas | `admin:proveedores` |
 | events | todas | `volunteers:eventos` |
+| events | `/my-agenda` | sesión (sin permiso): cada persona ve y responde sus propios eventos |
 | volunteers | `/volunteer-roles` | `volunteers:eventos` |
 | volunteers | `/shifts` | `volunteers:turnos` |
 | volunteers | `/shift-assignments` | `volunteers:asignaciones` |
@@ -30,6 +31,22 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 ### Lectura con otro permiso
 
 Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en `events` `/events` y `/event-schedules` se permite también con `music:general`, `music:ensayo` o `music:setlist` (`READ_ALTERNATIVE_PERMISSIONS`). Crear o cambiar eventos sigue pidiendo `volunteers:eventos`.
+
+### Agenda e invitados de eventos
+
+- `GET /api/events/my-agenda` y `PUT /api/events/my-agenda/{id}/rsvp` solo piden sesión (`SESSION_ONLY_PATHS`). Devuelven los eventos de la persona vinculada a la cuenta (`users.person_id`, o el mismo correo): generales, de sus ministerios (incluye los ministerios padre de sus equipos), de sus equipos e invitaciones individuales. Responder a un evento al que no está invitada da 403; a uno pasado, 400.
+- `/api/events/event-invitees/{id}` (ver, invitar y quitar invitados individuales) pide `volunteers:eventos`, como el resto del módulo.
+- La audiencia de un evento es `general`, `ministry` (con `ministry_id`) o `team` (con `team_id`; el ministerio se toma del equipo).
+
+## Vistas por rol
+
+| Rol | Vista | Se abre en |
+|---|---|---|
+| `admin` (o `administracion`) | Administración | app de administración |
+| `music` (o `musica`, `musicos`) | Músicos | app de músicos |
+| `volunteers` (o `voluntarios`) | Voluntarios: solo "Mi agenda" | app de administración |
+
+Quien tiene `admin` ve la administración completa y también "Mi agenda". Quien solo tiene `volunteers` ve únicamente su agenda.
 
 ## Módulos que exigen sesión (sin permiso concreto para leer)
 
@@ -64,7 +81,7 @@ Nadie puede registrarse por su cuenta. Las cuentas se crean de dos formas:
 
 El enlace de invitación apunta a la app que corresponde: una invitación solo para Músicos abre la app de músicos. Las direcciones salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` (ver [desarrollo](desarrollo.md)).
 
-Pruebas: `backend/tests/test_invitations.py`.
+Pruebas: `backend/tests/test_invitations.py`, `backend/tests/test_event_audience.py` (agenda e invitados) y `backend/tests/test_session.py` (renovación de sesión).
 
 ## Permisos de administración
 
