@@ -100,7 +100,7 @@ class TeamMember(TeamMemberCreate):
 def get_ministry_delete_preview(db, ministry_id: int) -> dict:
     ministry = db.get(MinistryModel, ministry_id)
     if not ministry:
-        raise HTTPException(status_code=404, detail="Ministry not found")
+        raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
 
     team_ids = [team.id for team in db.query(TeamModel).filter_by(ministry_id=ministry_id).all()]
     role_ids = [role.id for role in db.query(TeamRoleModel).filter_by(ministry_id=ministry_id).all()]
@@ -210,7 +210,7 @@ def create_ministry(payload: MinistryCreate):
         if payload.parent_id:
             parent = db.get(MinistryModel, payload.parent_id)
             if not parent:
-                raise HTTPException(status_code=404, detail="Parent ministry not found")
+                raise HTTPException(status_code=404, detail="El ministerio padre no existe.")
         ministry = MinistryModel(**payload.dict())
         db.add(ministry)
         db.commit()
@@ -223,7 +223,7 @@ def get_ministry(ministry_id: int):
     with SessionLocal() as db:
         ministry = db.get(MinistryModel, ministry_id)
         if not ministry:
-            raise HTTPException(status_code=404, detail="Ministry not found")
+            raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         return ministry
 
 
@@ -232,13 +232,13 @@ def update_ministry(ministry_id: int, payload: MinistryCreate):
     with SessionLocal() as db:
         ministry = db.get(MinistryModel, ministry_id)
         if not ministry:
-            raise HTTPException(status_code=404, detail="Ministry not found")
+            raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         if payload.parent_id:
             if payload.parent_id == ministry_id:
-                raise HTTPException(status_code=400, detail="Ministry cannot be its own parent")
+                raise HTTPException(status_code=400, detail="Un ministerio no puede ser su propio padre.")
             parent = db.get(MinistryModel, payload.parent_id)
             if not parent:
-                raise HTTPException(status_code=404, detail="Parent ministry not found")
+                raise HTTPException(status_code=404, detail="El ministerio padre no existe.")
         for key, value in payload.dict().items():
             setattr(ministry, key, value)
         db.commit()
@@ -251,7 +251,7 @@ def delete_ministry(ministry_id: int, cascade: bool = Query(default=False)):
     with SessionLocal() as db:
         ministry = db.get(MinistryModel, ministry_id)
         if not ministry:
-            raise HTTPException(status_code=404, detail="Ministry not found")
+            raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
 
         preview = get_ministry_delete_preview(db, ministry_id)
         if preview["requires_cascade"] and not cascade:
@@ -289,7 +289,7 @@ def create_team(payload: TeamCreate):
         if payload.ministry_id:
             ministry = db.get(MinistryModel, payload.ministry_id)
             if not ministry:
-                raise HTTPException(status_code=404, detail="Ministry not found")
+                raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         team = TeamModel(**payload.dict())
         db.add(team)
         db.commit()
@@ -302,7 +302,7 @@ def get_team(team_id: int):
     with SessionLocal() as db:
         team = db.get(TeamModel, team_id)
         if not team:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Ese equipo no existe.")
         return team
 
 
@@ -311,11 +311,11 @@ def update_team(team_id: int, payload: TeamCreate):
     with SessionLocal() as db:
         team = db.get(TeamModel, team_id)
         if not team:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Ese equipo no existe.")
         if payload.ministry_id:
             ministry = db.get(MinistryModel, payload.ministry_id)
             if not ministry:
-                raise HTTPException(status_code=404, detail="Ministry not found")
+                raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         for key, value in payload.dict().items():
             setattr(team, key, value)
         db.commit()
@@ -328,10 +328,10 @@ def delete_team(team_id: int):
     with SessionLocal() as db:
         team = db.get(TeamModel, team_id)
         if not team:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Ese equipo no existe.")
         member = db.query(TeamMemberModel).filter_by(team_id=team_id).first()
         if member:
-            raise HTTPException(status_code=400, detail="Team has members")
+            raise HTTPException(status_code=400, detail="El equipo tiene integrantes; quítalos primero.")
         db.delete(team)
         db.commit()
         return {"deleted": True, "id": team_id}
@@ -348,7 +348,7 @@ def create_team_role(payload: TeamRoleCreate):
     with SessionLocal() as db:
         ministry = db.get(MinistryModel, payload.ministry_id)
         if not ministry:
-            raise HTTPException(status_code=404, detail="Ministry not found")
+            raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         existing = (
             db.query(TeamRoleModel)
             .filter(func.lower(TeamRoleModel.name) == payload.name.lower())
@@ -356,7 +356,7 @@ def create_team_role(payload: TeamRoleCreate):
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Role already exists")
+            raise HTTPException(status_code=400, detail="Ya existe un rol con ese nombre.")
         role = TeamRoleModel(**payload.dict())
         db.add(role)
         db.commit()
@@ -369,7 +369,7 @@ def get_team_role(role_id: int):
     with SessionLocal() as db:
         role = db.get(TeamRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         return role
 
 
@@ -378,10 +378,10 @@ def update_team_role(role_id: int, payload: TeamRoleCreate):
     with SessionLocal() as db:
         role = db.get(TeamRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
         ministry = db.get(MinistryModel, payload.ministry_id)
         if not ministry:
-            raise HTTPException(status_code=404, detail="Ministry not found")
+            raise HTTPException(status_code=404, detail="Ese ministerio no existe.")
         existing = (
             db.query(TeamRoleModel)
             .filter(func.lower(TeamRoleModel.name) == payload.name.lower())
@@ -389,7 +389,7 @@ def update_team_role(role_id: int, payload: TeamRoleCreate):
             .first()
         )
         if existing and existing.id != role_id:
-            raise HTTPException(status_code=400, detail="Role already exists")
+            raise HTTPException(status_code=400, detail="Ya existe un rol con ese nombre.")
         for key, value in payload.dict().items():
             setattr(role, key, value)
         db.commit()
@@ -402,7 +402,7 @@ def delete_team_role(role_id: int):
     with SessionLocal() as db:
         role = db.get(TeamRoleModel, role_id)
         if not role:
-            raise HTTPException(status_code=404, detail="Role not found")
+            raise HTTPException(status_code=404, detail="Ese rol no existe.")
 
         members_with_role = db.query(TeamMemberModel).filter_by(role_id=role_id).all()
         for member in members_with_role:
@@ -428,18 +428,18 @@ def create_team_member(payload: TeamMemberCreate):
     with SessionLocal() as db:
         team = db.get(TeamModel, payload.team_id)
         if not team:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Ese equipo no existe.")
         if payload.role_id:
             role = db.get(TeamRoleModel, payload.role_id)
             if not role:
-                raise HTTPException(status_code=404, detail="Role not found")
+                raise HTTPException(status_code=404, detail="Ese rol no existe.")
             if role.ministry_id and team.ministry_id and role.ministry_id != team.ministry_id:
-                raise HTTPException(status_code=400, detail="Role does not belong to team ministry")
+                raise HTTPException(status_code=400, detail="Ese rol es de otro ministerio.")
         existing = (
             db.query(TeamMemberModel).filter_by(team_id=payload.team_id, person_id=payload.person_id).first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Member already in team")
+            raise HTTPException(status_code=400, detail="Esa persona ya está en el equipo.")
         member = TeamMemberModel(**payload.dict())
         db.add(member)
         db.commit()
@@ -452,7 +452,7 @@ def get_team_member(member_id: int):
     with SessionLocal() as db:
         member = db.get(TeamMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Team member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el equipo.")
         return member
 
 
@@ -461,21 +461,21 @@ def update_team_member(member_id: int, payload: TeamMemberCreate):
     with SessionLocal() as db:
         member = db.get(TeamMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Team member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el equipo.")
         team = db.get(TeamModel, payload.team_id)
         if not team:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Ese equipo no existe.")
         if payload.role_id:
             role = db.get(TeamRoleModel, payload.role_id)
             if not role:
-                raise HTTPException(status_code=404, detail="Role not found")
+                raise HTTPException(status_code=404, detail="Ese rol no existe.")
             if role.ministry_id and team.ministry_id and role.ministry_id != team.ministry_id:
-                raise HTTPException(status_code=400, detail="Role does not belong to team ministry")
+                raise HTTPException(status_code=400, detail="Ese rol es de otro ministerio.")
         existing = (
             db.query(TeamMemberModel).filter_by(team_id=payload.team_id, person_id=payload.person_id).first()
         )
         if existing and existing.id != member_id:
-            raise HTTPException(status_code=400, detail="Member already in team")
+            raise HTTPException(status_code=400, detail="Esa persona ya está en el equipo.")
         for key, value in payload.dict().items():
             setattr(member, key, value)
         db.commit()
@@ -488,7 +488,7 @@ def delete_team_member(member_id: int):
     with SessionLocal() as db:
         member = db.get(TeamMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Team member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el equipo.")
         db.delete(member)
         db.commit()
         return {"deleted": True, "id": member_id}

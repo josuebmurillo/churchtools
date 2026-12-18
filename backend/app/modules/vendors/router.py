@@ -68,7 +68,7 @@ def get_vendor(vendor_id: int):
     with SessionLocal() as db:
         vendor = db.get(VendorModel, vendor_id)
         if not vendor:
-            raise HTTPException(status_code=404, detail="Vendor not found")
+            raise HTTPException(status_code=404, detail="Ese proveedor no existe.")
         return vendor
 
 
@@ -77,7 +77,7 @@ def update_vendor(vendor_id: int, payload: VendorCreate):
     with SessionLocal() as db:
         vendor = db.get(VendorModel, vendor_id)
         if not vendor:
-            raise HTTPException(status_code=404, detail="Vendor not found")
+            raise HTTPException(status_code=404, detail="Ese proveedor no existe.")
         for key, value in payload.dict().items():
             setattr(vendor, key, value)
         db.commit()
@@ -90,7 +90,7 @@ def delete_vendor(vendor_id: int):
     with SessionLocal() as db:
         vendor = db.get(VendorModel, vendor_id)
         if not vendor:
-            raise HTTPException(status_code=404, detail="Vendor not found")
+            raise HTTPException(status_code=404, detail="Ese proveedor no existe.")
         db.delete(vendor)
         db.commit()
         return {"deleted": True, "id": vendor_id}

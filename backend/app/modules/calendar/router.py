@@ -106,7 +106,7 @@ def get_facility(facility_id: int):
     with SessionLocal() as db:
         facility = db.get(FacilityModel, facility_id)
         if not facility:
-            raise HTTPException(status_code=404, detail="Facility not found")
+            raise HTTPException(status_code=404, detail="Ese espacio no existe.")
         return facility
 
 
@@ -115,7 +115,7 @@ def update_facility(facility_id: int, payload: FacilityCreate):
     with SessionLocal() as db:
         facility = db.get(FacilityModel, facility_id)
         if not facility:
-            raise HTTPException(status_code=404, detail="Facility not found")
+            raise HTTPException(status_code=404, detail="Ese espacio no existe.")
         for key, value in payload.dict().items():
             setattr(facility, key, value)
         db.commit()
@@ -128,10 +128,10 @@ def delete_facility(facility_id: int):
     with SessionLocal() as db:
         facility = db.get(FacilityModel, facility_id)
         if not facility:
-            raise HTTPException(status_code=404, detail="Facility not found")
+            raise HTTPException(status_code=404, detail="Ese espacio no existe.")
         reservation = db.query(ReservationModel).filter_by(facility_id=facility_id).first()
         if reservation:
-            raise HTTPException(status_code=400, detail="Facility has reservations")
+            raise HTTPException(status_code=400, detail="Ese espacio tiene reservas; elimínalas primero.")
         db.delete(facility)
         db.commit()
         return {"deleted": True, "id": facility_id}
@@ -148,7 +148,7 @@ def create_reservation(payload: ReservationCreate):
     with SessionLocal() as db:
         facility = db.get(FacilityModel, payload.facility_id)
         if not facility:
-            raise HTTPException(status_code=404, detail="Facility not found")
+            raise HTTPException(status_code=404, detail="Ese espacio no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
             raise HTTPException(status_code=400, detail=START_AFTER_END)
         if payload.inicio and payload.fin:
@@ -173,7 +173,7 @@ def get_reservation(reservation_id: int):
     with SessionLocal() as db:
         reservation = db.get(ReservationModel, reservation_id)
         if not reservation:
-            raise HTTPException(status_code=404, detail="Reservation not found")
+            raise HTTPException(status_code=404, detail="Esa reserva no existe.")
         return reservation
 
 
@@ -182,10 +182,10 @@ def update_reservation(reservation_id: int, payload: ReservationCreate):
     with SessionLocal() as db:
         reservation = db.get(ReservationModel, reservation_id)
         if not reservation:
-            raise HTTPException(status_code=404, detail="Reservation not found")
+            raise HTTPException(status_code=404, detail="Esa reserva no existe.")
         facility = db.get(FacilityModel, payload.facility_id)
         if not facility:
-            raise HTTPException(status_code=404, detail="Facility not found")
+            raise HTTPException(status_code=404, detail="Ese espacio no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
             raise HTTPException(status_code=400, detail=START_AFTER_END)
         if payload.inicio and payload.fin:
@@ -211,7 +211,7 @@ def delete_reservation(reservation_id: int):
     with SessionLocal() as db:
         reservation = db.get(ReservationModel, reservation_id)
         if not reservation:
-            raise HTTPException(status_code=404, detail="Reservation not found")
+            raise HTTPException(status_code=404, detail="Esa reserva no existe.")
         db.delete(reservation)
         db.commit()
         return {"deleted": True, "id": reservation_id}

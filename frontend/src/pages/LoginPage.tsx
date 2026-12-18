@@ -60,8 +60,8 @@ const readableError = async (res: Response, fallback: string): Promise<string> =
   }
   const text = typeof detail === 'string' ? detail : ''
   if (res.status === 401 || /invalid credentials/i.test(text)) return 'Correo/usuario o contraseña incorrectos.'
-  if (/inactive|disabled/i.test(text)) return 'Tu cuenta está desactivada. Habla con un administrador.'
-  if (/already|exists|registered/i.test(text)) return 'Ya existe una cuenta con ese correo.'
+  if (/inactive|disabled|desactivada/i.test(text)) return 'Tu cuenta está desactivada. Habla con un administrador.'
+  if (/already|exists|registered|ya existe|ya está en uso/i.test(text)) return 'Ya existe una cuenta con ese correo.'
   if (res.status === 422) return 'Revisa los datos: el correo debe ser válido y la contraseña de al menos 6 caracteres.'
   if (res.status >= 500) return 'El servidor no respondió bien. Intenta de nuevo en un momento.'
   return text || fallback

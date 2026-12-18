@@ -810,7 +810,7 @@ def upload_multitracks(
 ) -> MultitrackUploadResponse:
     filename = archive.filename or ""
     if not filename.lower().endswith(".zip"):
-        raise HTTPException(status_code=400, detail="Only ZIP files are allowed")
+        raise HTTPException(status_code=400, detail="Solo se aceptan archivos ZIP.")
 
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_zip = Path(temp_dir) / f"upload-{uuid.uuid4().hex}.zip"
@@ -820,12 +820,12 @@ def upload_multitracks(
         try:
             extract_zip_archive(temp_zip, Path(temp_dir))
         except zipfile.BadZipFile as exc:
-            raise HTTPException(status_code=400, detail="Invalid ZIP file") from exc
+            raise HTTPException(status_code=400, detail="El archivo ZIP no es válido.") from exc
 
         extracted_files = list_audio_files_in_directory(Path(temp_dir))
 
         if not extracted_files:
-            raise HTTPException(status_code=400, detail="ZIP does not contain .mp3 or .wav files")
+            raise HTTPException(status_code=400, detail="El ZIP no trae archivos .mp3 ni .wav.")
 
         remove_song_stems(song_id)
 
@@ -862,7 +862,7 @@ def upload_multitracks(
             )
 
         if not stem_files:
-            raise HTTPException(status_code=400, detail="ZIP does not contain stem audio files")
+            raise HTTPException(status_code=400, detail="El ZIP no trae pistas de audio.")
 
         created: list[StemModel] = []
         with SessionLocal() as db:
@@ -913,11 +913,11 @@ def stream_stem(stem_id: int, request: Request):
     with SessionLocal() as db:
         item = db.get(StemModel, stem_id)
         if not item:
-            raise HTTPException(status_code=404, detail="Stem not found")
+            raise HTTPException(status_code=404, detail="Esa pista no existe.")
 
         file_path = Path(item.storage_path)
         if not file_path.exists():
-            raise HTTPException(status_code=404, detail="Stem file not found")
+            raise HTTPException(status_code=404, detail="No se encontró el archivo de la pista.")
 
         selected_path = file_path
         selected_media_type = item.content_type or "audio/wav"
@@ -940,7 +940,7 @@ def stream_stem(stem_id: int, request: Request):
         if range_header:
             parsed_range = parse_range_header(range_header, file_size)
             if not parsed_range:
-                raise HTTPException(status_code=416, detail="Invalid Range header")
+                raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
 
             start, end = parsed_range
             content_length = end - start + 1
@@ -971,7 +971,7 @@ def stream_stem(stem_id: int, request: Request):
 def stream_song_guide(song_id: int, request: Request):
     selected = get_song_guide_selected_path(song_id)
     if not selected:
-        raise HTTPException(status_code=404, detail="Guide file not found")
+        raise HTTPException(status_code=404, detail="No se encontró la pista guía.")
 
     selected_path, selected_media_type, selected_filename = selected
     file_size = selected_path.stat().st_size
@@ -985,7 +985,7 @@ def stream_song_guide(song_id: int, request: Request):
     if range_header:
         parsed_range = parse_range_header(range_header, file_size)
         if not parsed_range:
-            raise HTTPException(status_code=416, detail="Invalid Range header")
+            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
 
         start, end = parsed_range
         content_length = end - start + 1
@@ -1016,7 +1016,7 @@ def stream_song_guide(song_id: int, request: Request):
 def stream_song_mix(song_id: int, request: Request):
     selected = get_song_mix_selected_path(song_id)
     if not selected:
-        raise HTTPException(status_code=404, detail="Mix file not found")
+        raise HTTPException(status_code=404, detail="No se encontró el archivo de la mezcla.")
 
     selected_path, selected_media_type, selected_filename = selected
     file_size = selected_path.stat().st_size
@@ -1030,7 +1030,7 @@ def stream_song_mix(song_id: int, request: Request):
     if range_header:
         parsed_range = parse_range_header(range_header, file_size)
         if not parsed_range:
-            raise HTTPException(status_code=416, detail="Invalid Range header")
+            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
 
         start, end = parsed_range
         content_length = end - start + 1

@@ -10,7 +10,7 @@ import ModalPortal from '../components/ModalPortal'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import { useApiData } from '../hooks/useApiData'
-import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
+import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail } from '../services/api'
 import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import {
   buildCalendarDays,
@@ -2418,7 +2418,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       })
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error subiendo ZIP de multipistas')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudo subir el ZIP de multipistas.')
       }
       const payload = (await response.json()) as { total_stems?: number }
       try {
@@ -2643,7 +2643,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error eliminando multipistas')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudieron eliminar las multipistas.')
       }
 
       if (practiceSong?.songId === songId) {
@@ -2707,7 +2707,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       if (!response.ok) {
         const detail = await response.text()
-        throw new Error(detail || 'Error subiendo PDF')
+        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudo subir el PDF.')
       }
 
       const payload = (await response.json()) as { url?: string }

@@ -111,7 +111,7 @@ def module_guard(module: str):
         if permission is None and not requires_session(module, relative_path):
             return
         if not authorization:
-            raise HTTPException(status_code=401, detail="Authentication required")
+            raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
         # Import diferido: el módulo de seguridad depende de core.db, no de este archivo.
         from app.modules.security.router import permission_names_from_authorization
 
@@ -120,6 +120,6 @@ def module_guard(module: str):
         if permission is not None and permission not in granted:
             if granted & read_alternatives(module, relative_path, request.method):
                 return
-            raise HTTPException(status_code=403, detail=f"Permission required: {permission}")
+            raise HTTPException(status_code=403, detail=f"No tienes permiso para esto ({permission}).")
 
     return guard

@@ -85,7 +85,7 @@ def get_group(group_id: int):
     with SessionLocal() as db:
         group = db.get(SmallGroupModel, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="Ese grupo no existe.")
         return group
 
 
@@ -94,7 +94,7 @@ def update_group(group_id: int, payload: SmallGroupCreate):
     with SessionLocal() as db:
         group = db.get(SmallGroupModel, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="Ese grupo no existe.")
         for key, value in payload.dict().items():
             setattr(group, key, value)
         db.commit()
@@ -107,10 +107,10 @@ def delete_group(group_id: int):
     with SessionLocal() as db:
         group = db.get(SmallGroupModel, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="Ese grupo no existe.")
         member = db.query(SmallGroupMemberModel).filter_by(group_id=group_id).first()
         if member:
-            raise HTTPException(status_code=400, detail="Group has members")
+            raise HTTPException(status_code=400, detail="El grupo tiene integrantes; quítalos primero.")
         db.delete(group)
         db.commit()
         return {"deleted": True, "id": group_id}
@@ -127,14 +127,14 @@ def create_group_member(payload: SmallGroupMemberCreate):
     with SessionLocal() as db:
         group = db.get(SmallGroupModel, payload.group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="Ese grupo no existe.")
         existing = (
             db.query(SmallGroupMemberModel)
             .filter_by(group_id=payload.group_id, person_id=payload.person_id)
             .first()
         )
         if existing:
-            raise HTTPException(status_code=400, detail="Member already in group")
+            raise HTTPException(status_code=400, detail="Esa persona ya está en el grupo.")
         member = SmallGroupMemberModel(**payload.dict())
         db.add(member)
         db.commit()
@@ -147,7 +147,7 @@ def get_group_member(member_id: int):
     with SessionLocal() as db:
         member = db.get(SmallGroupMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Group member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el grupo.")
         return member
 
 
@@ -156,17 +156,17 @@ def update_group_member(member_id: int, payload: SmallGroupMemberCreate):
     with SessionLocal() as db:
         member = db.get(SmallGroupMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Group member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el grupo.")
         group = db.get(SmallGroupModel, payload.group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="Group not found")
+            raise HTTPException(status_code=404, detail="Ese grupo no existe.")
         existing = (
             db.query(SmallGroupMemberModel)
             .filter_by(group_id=payload.group_id, person_id=payload.person_id)
             .first()
         )
         if existing and existing.id != member_id:
-            raise HTTPException(status_code=400, detail="Member already in group")
+            raise HTTPException(status_code=400, detail="Esa persona ya está en el grupo.")
         for key, value in payload.dict().items():
             setattr(member, key, value)
         db.commit()
@@ -179,7 +179,7 @@ def delete_group_member(member_id: int):
     with SessionLocal() as db:
         member = db.get(SmallGroupMemberModel, member_id)
         if not member:
-            raise HTTPException(status_code=404, detail="Group member not found")
+            raise HTTPException(status_code=404, detail="Esa persona no está en el grupo.")
         db.delete(member)
         db.commit()
         return {"deleted": True, "id": member_id}

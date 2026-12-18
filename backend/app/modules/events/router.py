@@ -266,7 +266,7 @@ def get_event(event_id: int):
     with SessionLocal() as db:
         event = db.get(EventModel, event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         return event
 
 
@@ -276,7 +276,7 @@ def update_event(event_id: int, payload: EventCreate):
     with SessionLocal() as db:
         event = db.get(EventModel, event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         for key, value in data.items():
             setattr(event, key, value)
         db.commit()
@@ -289,7 +289,7 @@ def delete_event(event_id: int):
     with SessionLocal() as db:
         event = db.get(EventModel, event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         schedules = db.query(EventScheduleModel).filter_by(event_id=event_id).all()
         assignments = db.query(EventAssignmentModel).filter_by(event_id=event_id).all()
         for schedule in schedules:
@@ -315,9 +315,9 @@ def create_schedule(payload: EventScheduleCreate):
     with SessionLocal() as db:
         event = db.get(EventModel, payload.event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
-            raise HTTPException(status_code=400, detail="Schedule start must be before end")
+            raise HTTPException(status_code=400, detail="El bloque debe empezar antes de terminar.")
         schedule = EventScheduleModel(**payload.dict())
         db.add(schedule)
         db.commit()
@@ -331,7 +331,7 @@ def get_schedule(schedule_id: int):
     with SessionLocal() as db:
         schedule = db.get(EventScheduleModel, schedule_id)
         if not schedule:
-            raise HTTPException(status_code=404, detail="Schedule not found")
+            raise HTTPException(status_code=404, detail="Ese bloque del cronograma no existe.")
         return schedule
 
 
@@ -340,13 +340,13 @@ def update_schedule(schedule_id: int, payload: EventScheduleCreate):
     with SessionLocal() as db:
         schedule = db.get(EventScheduleModel, schedule_id)
         if not schedule:
-            raise HTTPException(status_code=404, detail="Schedule not found")
+            raise HTTPException(status_code=404, detail="Ese bloque del cronograma no existe.")
         previous_event_id = schedule.event_id
         event = db.get(EventModel, payload.event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
-            raise HTTPException(status_code=400, detail="Schedule start must be before end")
+            raise HTTPException(status_code=400, detail="El bloque debe empezar antes de terminar.")
         for key, value in payload.dict().items():
             setattr(schedule, key, value)
         db.commit()
@@ -362,7 +362,7 @@ def delete_schedule(schedule_id: int):
     with SessionLocal() as db:
         schedule = db.get(EventScheduleModel, schedule_id)
         if not schedule:
-            raise HTTPException(status_code=404, detail="Schedule not found")
+            raise HTTPException(status_code=404, detail="Ese bloque del cronograma no existe.")
         event_id = schedule.event_id
         db.delete(schedule)
         db.commit()
@@ -381,7 +381,7 @@ def create_assignment(payload: EventAssignmentCreate):
     with SessionLocal() as db:
         event = db.get(EventModel, payload.event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         assignment = EventAssignmentModel(**payload.dict())
         db.add(assignment)
         db.commit()
@@ -394,7 +394,7 @@ def get_assignment(assignment_id: int):
     with SessionLocal() as db:
         assignment = db.get(EventAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         return assignment
 
 
@@ -403,10 +403,10 @@ def update_assignment(assignment_id: int, payload: EventAssignmentCreate):
     with SessionLocal() as db:
         assignment = db.get(EventAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         event = db.get(EventModel, payload.event_id)
         if not event:
-            raise HTTPException(status_code=404, detail="Event not found")
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         for key, value in payload.dict().items():
             setattr(assignment, key, value)
         db.commit()
@@ -419,7 +419,7 @@ def delete_assignment(assignment_id: int):
     with SessionLocal() as db:
         assignment = db.get(EventAssignmentModel, assignment_id)
         if not assignment:
-            raise HTTPException(status_code=404, detail="Assignment not found")
+            raise HTTPException(status_code=404, detail="Esa asignación no existe.")
         db.delete(assignment)
         db.commit()
         return {"deleted": True, "id": assignment_id}
