@@ -5,7 +5,7 @@
 ```
                     ┌────────────────────────────┐
 navegador ──HTTPS──▶│ nginx (frontend)           │
-                    │  /        → SPA (admin/músicos)
+                    │  /        → SPA (admin, músicos o voluntarios)
                     │  /api/*   → backend         │
                     └─────────────┬──────────────┘
                                   ▼
@@ -55,11 +55,21 @@ La lista completa de reglas está en [permisos.md](permisos.md).
 
 ## Frontend
 
-Un único código fuente produce dos aplicaciones mediante `VITE_APP_VARIANT` (`admin` o `music`). Ambas usan la misma configuración de nginx (`frontend/nginx.conf`), que sirve la SPA y reenvía `/api/` al backend. El frontend de músicos se carga de forma diferida (`React.lazy`).
+Un único código fuente produce tres aplicaciones mediante `VITE_APP_VARIANT` (`admin`, `music` o `volunteers`), cada una con su propia dirección. Las tres usan la misma configuración de nginx (`frontend/nginx.conf`), que sirve la SPA y reenvía `/api/` al backend. El frontend de músicos se carga de forma diferida (`React.lazy`).
 
 ## Despliegue
 
-`docker-compose.yml` levanta cuatro servicios: `app-db` (PostgreSQL 15), `backend`, `frontend` (administración) y `music-frontend`. Los certificados TLS se montan desde el host y no se incluyen en las imágenes.
+`docker-compose.yml` levanta seis servicios: `app-db` (PostgreSQL 15), `backend`, `frontend` (administración), `music-frontend`, `volunteers-frontend` y `db-backup` (respaldo diario). Los certificados TLS se montan desde el host y no se incluyen en las imágenes.
+
+### Una dirección por app
+
+En local cada app tiene su puerto (443, 8443 y 8444). En producción la idea es un subdominio por app, por ejemplo `admin.cdd`, `musicos.cdd` y `voluntarios.cdd`:
+
+1. En `.env`, poner las direcciones públicas: `ADMIN_APP_URL`, `MUSIC_APP_URL` y `VOLUNTEERS_APP_URL`. Se usan al compilar, así que hay que reconstruir los tres frontends al cambiarlas. Con ellas los enlaces de invitación abren la app correcta y el inicio de sesión dice a cada cuenta a qué app entrar.
+2. Apuntar los tres subdominios al servidor y publicar cada frontend en el 443 de su subdominio, normalmente detrás de un proxy inverso (Caddy, Traefik o nginx) que elige el contenedor por nombre de host.
+3. Usar un certificado que cubra los tres nombres (o uno por subdominio). Si el proxy termina el HTTPS, los contenedores pueden servir solo HTTP.
+
+Cada cuenta entra a la app de su rol. Administración también puede abrir la de voluntarios para ver lo mismo que ellos, y tiene "Mi agenda" en su propia app.
 
 ## Decisiones y evolución
 

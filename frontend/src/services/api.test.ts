@@ -38,12 +38,18 @@ describe('vistas por rol', () => {
     expect(getRoleVariant('otro')).toBeNull()
   })
 
-  it('Voluntarios se abre en la app de administración', () => {
-    expect(buildForVariant('volunteers')).toBe('admin')
+  it('cada vista tiene su propia app', () => {
+    expect(buildForVariant('volunteers')).toBe('volunteers')
     expect(buildForVariant('music')).toBe('music')
-    expect(canUseBuild(['volunteers'], 'admin')).toBe(true)
+    expect(canUseBuild(['volunteers'], 'volunteers')).toBe(true)
+    expect(canUseBuild(['volunteers'], 'admin')).toBe(false)
     expect(canUseBuild(['volunteers'], 'music')).toBe(false)
     expect(canUseBuild(['music'], 'admin')).toBe(false)
+  })
+
+  it('administración también entra a la app de voluntarios', () => {
+    expect(canUseBuild(['admin'], 'volunteers')).toBe(true)
+    expect(canUseBuild(['admin'], 'music')).toBe(false)
   })
 
   it('junta las vistas de todos los roles sin repetir', () => {

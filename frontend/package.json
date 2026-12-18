@@ -7,6 +7,7 @@
     "dev": "vite",
     "dev:admin": "VITE_APP_VARIANT=admin vite --port 5173 --strictPort",
     "dev:music": "VITE_APP_VARIANT=music vite --port 5174",
+    "dev:volunteers": "VITE_APP_VARIANT=volunteers vite --port 5175",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",

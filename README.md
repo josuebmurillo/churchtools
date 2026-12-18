@@ -2,12 +2,13 @@
 
 Plataforma para la gestión de una iglesia: personas, ministerios, eventos, música (setlists y multitracks), voluntariado, calendario, grupos, comunicaciones, consejería, reportes, proveedores y archivos PDF.
 
-Arquitectura: **monolito modular**. Un backend FastAPI sirve todos los módulos bajo `/api/<modulo>` y dos aplicaciones React comparten el mismo código fuente:
+Arquitectura: **monolito modular**. Un backend FastAPI sirve todos los módulos bajo `/api/<modulo>` y tres aplicaciones React comparten el mismo código fuente, cada una con su propia dirección (en producción, p. ej. `admin.cdd`, `musicos.cdd` y `voluntarios.cdd`):
 
 | App | Variante | Uso | URL local (Docker) |
 |---|---|---|---|
 | Administración | `VITE_APP_VARIANT=admin` | Gestión integral | https://localhost |
 | Músicos | `VITE_APP_VARIANT=music` | Cultos, setlists, ensayos | https://localhost:8443 |
+| Voluntarios | `VITE_APP_VARIANT=volunteers` | Turnos, reuniones y eventos de cada persona; confirmar asistencia | https://localhost:8444 |
 
 ## Estructura del repositorio
 

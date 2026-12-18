@@ -32,13 +32,21 @@ type InvitationInfo = { email: string | null; roles: string[]; expires_at: strin
 const variantCopy: Record<BuildVariant, { title: string; subtitle: string }> = {
   admin: {
     title: 'Administración',
-    subtitle: 'Gestiona ministerios, personas y calendario, o revisa tu agenda de voluntario.',
+    subtitle: 'Gestiona ministerios, personas, calendario y turnos.',
   },
   music: {
     title: 'Música',
     subtitle: 'Prepara cultos, setlists y ensayos del equipo de alabanza.',
   },
+  volunteers: {
+    title: 'Voluntarios',
+    subtitle: 'Tus turnos, reuniones y eventos de tus equipos.',
+  },
 }
+
+/** "Administración" o "Música o Voluntarios": las apps a las que sí puede entrar la cuenta. */
+const appTitles = (variants: AppVariant[]) =>
+  [...new Set(variants.map((item) => variantCopy[buildForVariant(item)].title))].join(' o ')
 
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Administración',
@@ -90,6 +98,8 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // App a la que sí puede entrar la cuenta, cuando abrió otra: se ofrece el enlace.
+  const [rightAppUrl, setRightAppUrl] = useState<string | null>(null)
   const [invitationCode, setInvitationCode] = useState(readInvitationFromUrl)
   const [invitation, setInvitation] = useState<InvitationInfo | null>(null)
   const [checkingInvitation, setCheckingInvitation] = useState(false)
@@ -157,6 +167,7 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
 
   const switchMode = (next: Mode) => {
     setMode(next)
+    setRightAppUrl(null)
     setError(null)
     setPassword('')
     if (next === 'login') {
@@ -189,10 +200,11 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
       )
     }
     if (!canUseBuild(allowedVariants, variant)) {
+      setRightAppUrl(`${getAppBaseUrl(allowedVariants[0])}/`)
       throw new Error(
         afterSignup
-          ? `Tu cuenta se creó, pero es para otro módulo. Entra desde la aplicación de ${[...new Set(allowedVariants.map((item) => variantCopy[buildForVariant(item)].title))].join(' o ')}.`
-          : `Tu usuario no tiene acceso al módulo de ${variantCopy[variant].title}.`
+          ? `Tu cuenta se creó, pero es para otro módulo. Entra desde la aplicación de ${appTitles(allowedVariants)}.`
+          : `Tu usuario no tiene acceso al módulo de ${variantCopy[variant].title}. Entra desde la aplicación de ${appTitles(allowedVariants)}.`
       )
     }
     removeInvitationFromUrl()
@@ -217,6 +229,7 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
       return
     }
     setError(null)
+    setRightAppUrl(null)
     setSubmitting(true)
     try {
       const identifier = email.trim()
@@ -372,6 +385,12 @@ const LoginPage = ({ onLogin, variant }: LoginPageProps) => {
           {error && (
             <div className="notice notice--error" role="alert">
               {error}
+              {rightAppUrl && (
+                <>
+                  {' '}
+                  <a href={rightAppUrl}>Abrir esa aplicación</a>
+                </>
+              )}
             </div>
           )}
 

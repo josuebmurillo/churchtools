@@ -1,9 +1,12 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
-/** Vista a la que da acceso un rol. Voluntarios se abre en el build de administración. */
+/** Vista a la que da acceso un rol. */
 export type AppVariant = 'admin' | 'music' | 'volunteers'
-/** Cada build de la app: VITE_APP_VARIANT. */
-export type BuildVariant = 'admin' | 'music'
+/**
+ * Cada build de la app (VITE_APP_VARIANT): administración, músicos y voluntarios son tres
+ * frontends aparte, cada uno con su dirección (p. ej. admin.cdd, musicos.cdd y voluntarios.cdd).
+ */
+export type BuildVariant = AppVariant
 
 export type AuthRole = {
   id: number
@@ -69,25 +72,33 @@ const normalizeRoleName = (roleName: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
 
-/** App en la que corre este build (admin o music). */
+/** App en la que corre este build. */
 export const CURRENT_APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as BuildVariant
 
-/** Build que sirve cada vista: Voluntarios vive en la app de administración. */
-export const buildForVariant = (variant: AppVariant): BuildVariant => (variant === 'music' ? 'music' : 'admin')
-
-/** ¿Alguna de las vistas permitidas se abre en este build? */
-export const canUseBuild = (allowed: AppVariant[], build: BuildVariant): boolean =>
-  allowed.some((variant) => buildForVariant(variant) === build)
+/** Build que sirve cada vista: cada una tiene su propio frontend. */
+export const buildForVariant = (variant: AppVariant): BuildVariant => variant
 
 /**
- * Dirección pública de cada app (VITE_ADMIN_APP_URL / VITE_MUSIC_APP_URL al compilar).
- * Para la app actual se usa la dirección con que se abrió; para la otra, la configurada.
+ * ¿Puede entrar a este build quien tiene estas vistas? Cada rol abre su app; administración
+ * también abre la de voluntarios, para ver lo mismo que ven ellos.
+ */
+export const canUseBuild = (allowed: AppVariant[], build: BuildVariant): boolean =>
+  allowed.includes(build) || (build === 'volunteers' && allowed.includes('admin'))
+
+const CONFIGURED_APP_URLS: Record<BuildVariant, string | undefined> = {
+  admin: import.meta.env.VITE_ADMIN_APP_URL,
+  music: import.meta.env.VITE_MUSIC_APP_URL,
+  volunteers: import.meta.env.VITE_VOLUNTEERS_APP_URL,
+}
+
+/**
+ * Dirección pública de cada app (VITE_ADMIN_APP_URL, VITE_MUSIC_APP_URL y VITE_VOLUNTEERS_APP_URL
+ * al compilar). Para la app actual se usa la dirección con que se abrió; para las otras, la configurada.
  */
 export const getAppBaseUrl = (variant: AppVariant): string => {
   const build = buildForVariant(variant)
   if (build === CURRENT_APP_VARIANT) return window.location.origin
-  const configured = build === 'music' ? import.meta.env.VITE_MUSIC_APP_URL : import.meta.env.VITE_ADMIN_APP_URL
-  return (configured || window.location.origin).replace(/\/+$/, '')
+  return (CONFIGURED_APP_URLS[build] || window.location.origin).replace(/\/+$/, '')
 }
 
 export const getRoleVariant = (roleName: string): AppVariant | null => {

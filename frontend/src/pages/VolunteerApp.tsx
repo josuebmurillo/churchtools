@@ -1,5 +1,5 @@
-// App de Voluntarios: se abre en el build de administración para quien tiene el rol de voluntario
-// y no el de administración. Solo muestra "Mi agenda".
+// App de Voluntarios: su propio frontend (VITE_APP_VARIANT=volunteers, p. ej. voluntarios.cdd).
+// Muestra a cada persona sus turnos y los eventos de sus equipos, y le deja confirmar asistencia.
 import AdminSidebar from '../components/AdminSidebar'
 import MyAgenda from '../components/MyAgenda'
 import ErrorBoundary from '../components/ErrorBoundary'

@@ -12,7 +12,6 @@ import {
   clearAuthUser,
   fetchCurrentUser,
   getAllowedVariants,
-  getAuthUser,
   setAuthUser,
   type BuildVariant,
 } from './services/api'
@@ -107,15 +106,9 @@ const App = () => {
 
   return (
     <ErrorBoundary>
-      {APP_VARIANT === 'music' ? (
-        <MusicAppWithProvider onLogout={handleLogout} />
-      ) : (
-        getAllowedVariants(getAuthUser()?.roles ?? []).includes('admin') ? (
-          <AdminApp onLogout={handleLogout} />
-        ) : (
-          <VolunteerApp onLogout={handleLogout} />
-        )
-      )}
+      {APP_VARIANT === 'music' && <MusicAppWithProvider onLogout={handleLogout} />}
+      {APP_VARIANT === 'volunteers' && <VolunteerApp onLogout={handleLogout} />}
+      {APP_VARIANT === 'admin' && <AdminApp onLogout={handleLogout} />}
       {sessionExpired && (
         <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={handleLogout} />
       )}
