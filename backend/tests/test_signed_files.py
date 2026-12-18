@@ -93,3 +93,15 @@ def test_multitracks_api_requires_session(client):
     signed = sign_path("/api/multitracks/stems/999999/file")
     assert client.get(signed).status_code == 404
     assert client.get("/api/multitracks/stems/999999/file").status_code == 401
+
+
+def test_pdf_link_is_stored_without_signature_even_if_absolute():
+    from app.core.signed_urls import canonical_pdf_path, strip_pdf_signature
+
+    signed = sign_path("/api/pdfs/pdfs/3/file")
+    assert strip_pdf_signature(signed) == "/api/pdfs/pdfs/3/file"
+    assert strip_pdf_signature(f"https://localhost:8443{signed}") == "/api/pdfs/pdfs/3/file"
+    # Enlaces externos quedan como están.
+    external = "https://example.com/pdfs/pdfs/3/file"
+    assert canonical_pdf_path(external) is None
+    assert strip_pdf_signature(external) == external

@@ -207,3 +207,31 @@ def test_agenda_rules(client):
     # Un evento de equipo necesita el equipo.
     bad = client.post("/api/events/events", json={"name": "X", "audience": "team"}, headers=admin)
     assert bad.status_code == 400
+
+
+def test_account_links_to_person_only_by_exact_email(client):
+    headers = _admin(client)
+    suffix = uuid.uuid4().hex[:8]
+
+    def person_with_email(email):
+        response = client.post(
+            "/api/people/people", json={"name": f"Persona {email}", "status": "activo", "email": email},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    def agenda_for_email(email):
+        user = create_user("correo")
+        with SessionLocal() as db:
+            db.get(UserModel, user["id"]).email = email
+            db.commit()
+        return client.get("/api/events/my-agenda", headers=login_headers(client, user["username"])).json()
+
+    person_with_email(f"anaXperez{suffix}@example.org")
+    # "_" no es comodín: no toma la ficha de otra persona.
+    assert agenda_for_email(f"ana_perez{suffix}@example.org")["linked"] is False
+    # Mismo correo con otras mayúsculas: sí es la misma persona.
+    caro = person_with_email(f"Caro{suffix}@Example.org")
+    linked = agenda_for_email(f"caro{suffix}@example.org")
+    assert linked["linked"] is True and linked["person"]["id"] == caro

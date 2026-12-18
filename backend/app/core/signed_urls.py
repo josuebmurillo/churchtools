@@ -61,7 +61,11 @@ def canonical_pdf_path(url: str | None) -> str | None:
     """Si ``url`` apunta a un PDF propio, su ruta sin firma; si es externo o vacío, None."""
     if not url:
         return None
-    match = _INTERNAL_PDF.match(urlsplit(url.strip()).path if "://" not in url else "")
+    # También un enlace absoluto al PDF propio (copiado del navegador): se guarda solo la ruta.
+    path = urlsplit(url.strip()).path
+    if "://" in url and not path.startswith("/api/pdfs/pdfs/"):
+        return None
+    match = _INTERNAL_PDF.match(path)
     return f"/api/pdfs/pdfs/{match.group(1)}/file" if match else None
 
 

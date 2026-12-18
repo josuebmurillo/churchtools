@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, inspect, text
+from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, func, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
@@ -593,7 +593,7 @@ def person_for_user(user: UserModel) -> Optional[int]:
         person = (
             db.query(people.PersonModel)
             .filter(people.PersonModel.email.isnot(None))
-            .filter(people.PersonModel.email.ilike(user.email))
+            .filter(func.lower(people.PersonModel.email) == user.email.strip().lower())
             .first()
         )
         return person.id if person else None

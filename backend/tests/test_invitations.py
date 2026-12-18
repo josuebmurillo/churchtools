@@ -96,3 +96,24 @@ def test_first_account_of_a_new_installation_becomes_admin(client, monkeypatch):
     assert account.status_code == 200, account.text
     assert {role["name"] for role in account.json()["roles"]} == {"admin", "music"}
     assert len(account.json()["permissions"]) >= 17
+
+
+def test_signup_cannot_pick_a_person_record_and_needs_a_valid_email(client):
+    headers = _admin_headers(client)
+    created = client.post("/api/security/invitations", json={}, headers=headers).json()
+    # El correo debe tener forma de correo (también evita comodines como "%").
+    assert _signup(client, created["code"], email="%").status_code == 400
+    # person_id lo asigna un administrador: el que manda quien se registra se ignora.
+    username = f"nuevo_{uuid.uuid4().hex[:8]}"
+    account = client.post(
+        "/api/security/auth/register",
+        json={
+            "username": username,
+            "email": f"{username}@example.org",
+            "password": "clave-segura-123",
+            "invitation_code": created["code"],
+            "person_id": 1,
+        },
+    )
+    assert account.status_code == 200, account.text
+    assert account.json()["person_id"] is None

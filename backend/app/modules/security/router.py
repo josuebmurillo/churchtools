@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional
@@ -673,6 +674,7 @@ def remove_role_permission(
 
 INVITATION_DEFAULT_DAYS = 7
 INVITATION_MAX_DAYS = 30
+EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
 def _now() -> datetime:
@@ -827,13 +829,16 @@ def register(payload: RegisterRequest):
         first_account = not has_any_user(db)
         invitation = None if first_account else find_usable_invitation(db, payload.invitation_code)
         email = payload.email.strip()
+        if not EMAIL_PATTERN.match(email):
+            raise HTTPException(status_code=400, detail="Escribe un correo válido.")
         if invitation and invitation.email and invitation.email != email.lower():
             raise HTTPException(status_code=400, detail="Esta invitación es para otro correo")
         if get_user_by_username(db, payload.username) or get_user_by_email(db, email):
             raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese usuario o correo.")
         validate_password(payload.password)
         user = UserModel(
-            person_id=payload.person_id,
+            # El vínculo con una ficha de persona lo hace un administrador, nunca quien se registra.
+            person_id=None,
             username=payload.username.strip(),
             email=email,
             password_hash=hash_password(payload.password),
@@ -850,8 +855,23 @@ def register(payload: RegisterRequest):
         elif invitation:
             sync_user_roles(db, user.id, _id_list(invitation.role_ids))
             sync_user_permissions(db, user.id, _id_list(invitation.permission_ids))
-            invitation.used_at = _now().isoformat(timespec="seconds")
-            invitation.used_by_user_id = user.id
+            # Marcar la invitación solo si sigue libre: dos registros a la vez con el mismo código no
+            # pueden crear dos cuentas.
+            claimed = (
+                db.query(InvitationModel)
+                .filter(
+                    InvitationModel.id == invitation.id,
+                    InvitationModel.used_at.is_(None),
+                    InvitationModel.revoked.is_(False),
+                )
+                .update(
+                    {"used_at": _now().isoformat(timespec="seconds"), "used_by_user_id": user.id},
+                    synchronize_session=False,
+                )
+            )
+            if claimed != 1:
+                db.rollback()
+                raise HTTPException(status_code=410, detail="La invitación ya no es válida (usada)")
         db.commit()
         return build_user_public(db, user)
 
