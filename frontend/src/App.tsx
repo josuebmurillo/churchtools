@@ -1,4 +1,4 @@
-import React, { useEffect, useState, Suspense } from 'react'
+import React, { useCallback, useEffect, useState, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
 import './App.css'
 import AdminApp from './pages/AdminApp'
@@ -33,20 +33,30 @@ const App = () => {
   })
   // Arranca en "validando" si hay sesión guardada; así el efecto no cambia el estado al iniciar.
   const [isCheckingAccess, setIsCheckingAccess] = useState(() => localStorage.getItem('auth') === 'true')
+  const [sessionExpired, setSessionExpired] = useState(false)
+
+  // Al entrar o salir se olvida cualquier "sesión vencida" anterior: un token viejo guardado (de ayer)
+  // da 401 al abrir la app y no debe mostrar el aviso después de iniciar sesión de nuevo.
+  const clearExpiredNotice = useCallback(() => {
+    setSessionExpired(false)
+    resetSessionExpired()
+  }, [])
 
   const handleLogin = () => {
+    clearExpiredNotice()
     localStorage.setItem('auth', 'true')
     setIsCheckingAccess(true)
     setIsAuthenticated(true)
   }
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
+    clearExpiredNotice()
     localStorage.removeItem('auth')
     localStorage.removeItem('appVariant')
     clearAuthToken()
     clearAuthUser()
     setIsAuthenticated(false)
-  }
+  }, [clearExpiredNotice])
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -74,9 +84,7 @@ const App = () => {
     return () => {
       isMounted = false
     }
-  }, [isAuthenticated])
-
-  const [sessionExpired, setSessionExpired] = useState(false)
+  }, [isAuthenticated, handleLogout])
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -88,12 +96,6 @@ const App = () => {
       stopKeeper()
     }
   }, [isAuthenticated])
-
-  const logoutFromDialog = () => {
-    setSessionExpired(false)
-    resetSessionExpired()
-    handleLogout()
-  }
 
   if (!isAuthenticated) {
     return <LoginPage onLogin={handleLogin} variant={APP_VARIANT} />
@@ -115,7 +117,7 @@ const App = () => {
         )
       )}
       {sessionExpired && (
-        <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={logoutFromDialog} />
+        <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={handleLogout} />
       )}
     </ErrorBoundary>
   )

@@ -2,6 +2,7 @@
 // y no el de administración. Solo muestra "Mi agenda".
 import AdminSidebar from '../components/AdminSidebar'
 import MyAgenda from '../components/MyAgenda'
+import ErrorBoundary from '../components/ErrorBoundary'
 
 const VolunteerApp = ({ onLogout }: { onLogout: () => void }) => (
   <div className="app">
@@ -14,7 +15,9 @@ const VolunteerApp = ({ onLogout }: { onLogout: () => void }) => (
       subtitle="Mis equipos y eventos"
     />
     <main className="main">
-      <MyAgenda />
+      <ErrorBoundary scope="section">
+        <MyAgenda />
+      </ErrorBoundary>
     </main>
   </div>
 )

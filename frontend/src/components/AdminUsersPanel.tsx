@@ -858,14 +858,7 @@ const AdminUsersPanel: React.FC = () => {
               label: 'Activo',
               render: (val) => (
                 <span
-                  className={`module-chip`}
-                  style={{
-                    background: val ? 'rgba(34,197,94,.15)' : 'rgba(239,68,68,.12)',
-                    color: val ? '#16a34a' : '#dc2626',
-                    borderColor: val ? '#bbf7d0' : '#fca5a5',
-                    fontWeight: 600,
-                    fontSize: '0.78rem',
-                  }}
+                  className={`module-chip status-chip ${val ? 'status-chip--on' : 'status-chip--off'}`}
                 >
                   {val ? 'Activo' : 'Inactivo'}
                 </span>
@@ -875,22 +868,20 @@ const AdminUsersPanel: React.FC = () => {
               key: 'id',
               label: 'Acciones',
               render: (_, row) => (
-                <div className="row-actions" style={{ gap: 6 }}>
+                <div className="row-actions row-actions--compact">
                   <button
-                    className="action-button"
+                    className="action-button action-button--sm"
                     type="button"
                     onClick={() => openEdit(row)}
                     disabled={isMutating}
-                    style={{ fontSize: '0.82rem', padding: '4px 10px' }}
                   >
                     Editar
                   </button>
                   <button
-                    className="action-button danger"
+                    className="action-button action-button--sm danger"
                     type="button"
                     onClick={() => openDelete(row)}
                     disabled={isMutating}
-                    style={{ fontSize: '0.82rem', padding: '4px 10px' }}
                   >
                     Eliminar
                   </button>

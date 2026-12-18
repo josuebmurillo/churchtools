@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import ErrorBoundary from '../components/ErrorBoundary'
 import { getPlatform, isMobile } from '../utils/platform'
 import { useQuery } from '@tanstack/react-query'
 import { useStemStore } from '../store/stemStore'
@@ -3438,6 +3439,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
         {actionStatus && <div className="notice">{actionStatus}</div>}
 
+        <ErrorBoundary scope="section" resetKey={activeSection}>
         {allowedSections.includes('general') && activeSection === 'general' && (
           <section className="section-grid">
             <Panel
@@ -4180,6 +4182,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             ) : null}
           </section>
         )}
+        </ErrorBoundary>
 
         {fullScreenPdfUrl ? (
           <div className="modal-backdrop" onClick={() => setFullScreenPdfUrl(null)}>

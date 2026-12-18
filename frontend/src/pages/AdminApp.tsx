@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import ErrorBoundary from '../components/ErrorBoundary'
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -1191,6 +1192,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
           </Panel>
         )}
 
+        <ErrorBoundary scope="section" resetKey={activeSection}>
         {allowedSections.includes('resumen') && activeSection === 'resumen' && (
           <DashboardSummary
             ministriesCount={ministries.data.length}
@@ -1387,6 +1389,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
         {allowedSections.includes('proveedores') && activeSection === 'proveedores' && <VendorsPanel />}
         {activeSection === 'agenda' && <MyAgenda />}
+        </ErrorBoundary>
       </main>
     </div>
   )
