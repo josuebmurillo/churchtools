@@ -115,6 +115,21 @@ docker run --rm --network churchtools_default -e CHURCH_PASSWORD -v "$PWD/script
 
 Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `archivada`, `en_pausa`, o ninguno) y **varias etiquetas** (`navidad`, `resurreccion`, `follow_me`). `GET /api/music/songs` acepta `?status=` y `?tag=`. Las columnas nuevas de `songs` se agregan solas al arrancar (`ensure_song_columns`). En el frontend, las etiquetas y textos están en `frontend/src/utils/songStatus.ts`.
 
+## Multipistas: audio de ensayo
+
+Al subir un ZIP se guarda el WAV original y, para ensayar, un MP3 liviano por pista: estéreo a 160 kbps para instrumentos y mono a 96 kbps para click, cues y guía. Una canción de 4 minutos con 9 pistas pesa unos 40 MB (antes unos 90 MB).
+
+- Las URL firmadas del audio se mantienen iguales por tramos de 6 horas y el backend responde con `Cache-Control: private` y `ETag`: al volver a abrir una canción, el navegador reutiliza lo que ya descargó.
+- La calidad se cambia con `MULTITRACK_STREAM_BITRATE` y `MULTITRACK_STREAM_BITRATE_SPOKEN`.
+- Para reconvertir las multipistas ya subidas (el WAV original no se toca):
+
+```bash
+docker compose exec backend python -m app.modules.multitracks.reencode            # todas
+docker compose exec backend python -m app.modules.multitracks.reencode --song 105 # una canción
+```
+
+- La detección automática de secciones necesita `requirements-ml.txt` (whisper). Sin ese paquete la guía queda como "no disponible" y se ensaya con la barra de tiempo.
+
 ## Pruebas
 
 ```bash

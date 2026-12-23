@@ -34,9 +34,21 @@ def _signature(path: str, expires: int) -> str:
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")[:43]
 
 
+# El vencimiento se redondea a tramos: la misma URL sirve durante un tramo y el navegador puede
+# reutilizar lo que ya descargó (con un vencimiento al segundo, cada pedido era una URL nueva).
+EXPIRY_BUCKET_SECONDS = 6 * 60 * 60
+
+
 def sign_path(path: str, ttl_seconds: int | None = None) -> str:
-    """Devuelve ``path?exp=...&sig=...``; ``path`` es la ruta completa (``/api/...``)."""
-    expires = int(time.time()) + (ttl_seconds or DEFAULT_TTL_SECONDS)
+    """Devuelve ``path?exp=...&sig=...``; ``path`` es la ruta completa (``/api/...``).
+
+    La firma vale al menos ``ttl_seconds`` y como mucho un tramo más.
+    """
+    ttl = DEFAULT_TTL_SECONDS if ttl_seconds is None else ttl_seconds
+    expires = int(time.time()) + ttl
+    if ttl > 0:
+        bucket = min(EXPIRY_BUCKET_SECONDS, ttl)
+        expires = -(-expires // bucket) * bucket  # redondeo hacia arriba
     return f"{path}?exp={expires}&sig={_signature(path, expires)}"
 
 

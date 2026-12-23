@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import declarative_base
@@ -231,20 +231,33 @@ def to_master_wav(source_path: Path, target_path: Path) -> None:
     )
 
 
-def to_stream_mp3(source_wav_path: Path, target_mp3_path: Path) -> None:
+# Calidad del audio que se descarga para ensayar (el WAV original no se toca).
+# Instrumentos: estéreo a 160 kbps, la mitad que antes (320) y sin diferencia audible en un ensayo.
+# Click, cues y guía solo llevan golpes o voz hablada: mono a 96 kbps.
+STREAM_BITRATE_MUSIC = os.getenv("MULTITRACK_STREAM_BITRATE", "160k")
+STREAM_BITRATE_SPOKEN = os.getenv("MULTITRACK_STREAM_BITRATE_SPOKEN", "96k")
+SPOKEN_STEM_NAMES = {"click", "cues", "guía", "guia"}
+
+
+def is_spoken_stem(stem_name: str | None) -> bool:
+    first_word = (stem_name or "").strip().lower().split(" ")[0] if stem_name else ""
+    return first_word in SPOKEN_STEM_NAMES
+
+
+def to_stream_mp3(source_wav_path: Path, target_mp3_path: Path, *, spoken: bool = False) -> None:
     run_ffmpeg_command(
         [
             "-y",
             "-i",
             str(source_wav_path),
             "-ar",
-            "48000",
+            "44100",
             "-ac",
-            "2",
+            "1" if spoken else "2",
             "-c:a",
             "libmp3lame",
             "-b:a",
-            "320k",
+            STREAM_BITRATE_SPOKEN if spoken else STREAM_BITRATE_MUSIC,
             str(target_mp3_path),
         ],
         "No se pudo generar MP3 de streaming",
@@ -686,6 +699,52 @@ def parse_range_header(range_header: str, file_size: int) -> tuple[int, int] | N
     return start, end
 
 
+# El navegador puede guardar el audio de ensayo: al volver a abrir la canción no lo descarga de nuevo.
+# Es privado (solo ese navegador) y el ETag cambia si la pista se reemplaza o se reconvierte.
+AUDIO_CACHE_SECONDS = int(os.getenv("MULTITRACK_AUDIO_CACHE_SECONDS", str(6 * 60 * 60)))
+
+
+def audio_file_response(path: Path, media_type: str, filename: str, request: Request):
+    stat = path.stat()
+    file_size = stat.st_size
+    etag = f'"{stat.st_mtime_ns:x}-{file_size:x}"'
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": f'inline; filename="{filename}"',
+        "Cache-Control": f"private, max-age={AUDIO_CACHE_SECONDS}",
+        "ETag": etag,
+    }
+
+    if_none_match = request.headers.get("if-none-match")
+    if if_none_match and etag in [tag.strip() for tag in if_none_match.split(",")]:
+        return Response(status_code=304, headers=base_headers)
+
+    range_header = request.headers.get("range")
+    if range_header:
+        parsed_range = parse_range_header(range_header, file_size)
+        if not parsed_range:
+            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
+
+        start, end = parsed_range
+        headers = {
+            **base_headers,
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Content-Length": str(end - start + 1),
+        }
+        return StreamingResponse(
+            iter_file_range(path, start, end),
+            status_code=206,
+            media_type=media_type,
+            headers=headers,
+        )
+
+    return FileResponse(
+        path=str(path),
+        media_type=media_type,
+        headers={**base_headers, "Content-Length": str(file_size)},
+    )
+
+
 def remove_song_stems(song_id: int) -> None:
     with SessionLocal() as db:
         items = db.query(StemModel).filter(StemModel.song_id == song_id).all()
@@ -857,7 +916,7 @@ def upload_multitracks(
                 extract_guide_master_wav(guide_audio_file, guide_master, ffmpeg_bin=FFMPEG_BIN)
                 guide_filename = guide_audio_file.name
                 try:
-                    to_stream_mp3(guide_master, guide_stream)
+                    to_stream_mp3(guide_master, guide_stream, spoken=True)
                 except HTTPException:
                     if guide_stream.exists():
                         guide_stream.unlink()
@@ -899,7 +958,9 @@ def upload_multitracks(
                 to_master_wav(source, master_path)
 
                 try:
-                    to_stream_mp3(master_path, stream_path)
+                    to_stream_mp3(
+                        master_path, stream_path, spoken=is_spoken_stem(normalize_stem_name(safe_name))
+                    )
                 except HTTPException:
                     if stream_path.exists():
                         stream_path.unlink()
@@ -943,52 +1004,11 @@ def stream_stem(stem_id: int, request: Request):
         if not file_path.exists():
             raise HTTPException(status_code=404, detail="No se encontró el archivo de la pista.")
 
-        selected_path = file_path
-        selected_media_type = item.content_type or "audio/wav"
-        selected_filename = item.filename
-
+        # Se entrega el MP3 liviano si existe; el WAV original solo si no se pudo convertir.
         stream_path = get_stream_path_from_master(file_path)
         if stream_path.exists():
-            selected_path = stream_path
-            selected_media_type = "audio/mpeg"
-            selected_filename = f"{Path(item.filename).stem}.mp3"
-
-        file_size = selected_path.stat().st_size
-        range_header = request.headers.get("range")
-
-        base_headers = {
-            "Accept-Ranges": "bytes",
-            "Content-Disposition": f'inline; filename="{selected_filename}"',
-        }
-
-        if range_header:
-            parsed_range = parse_range_header(range_header, file_size)
-            if not parsed_range:
-                raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-            start, end = parsed_range
-            content_length = end - start + 1
-            headers = {
-                **base_headers,
-                "Content-Range": f"bytes {start}-{end}/{file_size}",
-                "Content-Length": str(content_length),
-            }
-            return StreamingResponse(
-                iter_file_range(selected_path, start, end),
-                status_code=206,
-                media_type=selected_media_type,
-                headers=headers,
-            )
-
-        headers = {
-            **base_headers,
-            "Content-Length": str(file_size),
-        }
-        return FileResponse(
-            path=str(selected_path),
-            media_type=selected_media_type,
-            headers=headers,
-        )
+            return audio_file_response(stream_path, "audio/mpeg", f"{Path(item.filename).stem}.mp3", request)
+        return audio_file_response(file_path, item.content_type or "audio/wav", item.filename, request)
 
 
 @router.get("/songs/{song_id}/guide/file")
@@ -996,44 +1016,8 @@ def stream_song_guide(song_id: int, request: Request):
     selected = get_song_guide_selected_path(song_id)
     if not selected:
         raise HTTPException(status_code=404, detail="No se encontró la pista guía.")
-
     selected_path, selected_media_type, selected_filename = selected
-    file_size = selected_path.stat().st_size
-    range_header = request.headers.get("range")
-
-    base_headers = {
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": f'inline; filename="{selected_filename}"',
-    }
-
-    if range_header:
-        parsed_range = parse_range_header(range_header, file_size)
-        if not parsed_range:
-            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-        start, end = parsed_range
-        content_length = end - start + 1
-        headers = {
-            **base_headers,
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(content_length),
-        }
-        return StreamingResponse(
-            iter_file_range(selected_path, start, end),
-            status_code=206,
-            media_type=selected_media_type,
-            headers=headers,
-        )
-
-    headers = {
-        **base_headers,
-        "Content-Length": str(file_size),
-    }
-    return FileResponse(
-        path=str(selected_path),
-        media_type=selected_media_type,
-        headers=headers,
-    )
+    return audio_file_response(selected_path, selected_media_type, selected_filename, request)
 
 
 @router.get("/songs/{song_id}/mix/file")
@@ -1041,44 +1025,8 @@ def stream_song_mix(song_id: int, request: Request):
     selected = get_song_mix_selected_path(song_id)
     if not selected:
         raise HTTPException(status_code=404, detail="No se encontró el archivo de la mezcla.")
-
     selected_path, selected_media_type, selected_filename = selected
-    file_size = selected_path.stat().st_size
-    range_header = request.headers.get("range")
-
-    base_headers = {
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": f'inline; filename="{selected_filename}"',
-    }
-
-    if range_header:
-        parsed_range = parse_range_header(range_header, file_size)
-        if not parsed_range:
-            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-        start, end = parsed_range
-        content_length = end - start + 1
-        headers = {
-            **base_headers,
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(content_length),
-        }
-        return StreamingResponse(
-            iter_file_range(selected_path, start, end),
-            status_code=206,
-            media_type=selected_media_type,
-            headers=headers,
-        )
-
-    headers = {
-        **base_headers,
-        "Content-Length": str(file_size),
-    }
-    return FileResponse(
-        path=str(selected_path),
-        media_type=selected_media_type,
-        headers=headers,
-    )
+    return audio_file_response(selected_path, selected_media_type, selected_filename, request)
 
 
 @router.delete("/songs/{song_id}/stems")

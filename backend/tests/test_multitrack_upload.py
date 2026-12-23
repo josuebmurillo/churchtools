@@ -106,3 +106,60 @@ def test_nombres_de_pista_en_espanol(filename, expected):
     from app.modules.multitracks.router import normalize_stem_name
 
     assert normalize_stem_name(filename) == expected
+
+
+@pytest.mark.parametrize(
+    ("stem_name", "spoken"),
+    [
+        ("Click", True),
+        ("Cues", True),
+        ("Guía", True),
+        ("Bajo", False),
+        ("Piano eléctrico", False),
+        ("", False),
+    ],
+)
+def test_click_cues_y_guia_se_convierten_livianos(stem_name, spoken):
+    from app.modules.multitracks.router import is_spoken_stem
+
+    assert is_spoken_stem(stem_name) is spoken
+
+
+def test_reencode_replaces_stream_and_keeps_master(tmp_path, monkeypatch):
+    from app.modules.multitracks import reencode
+    from app.modules.multitracks.router import SessionLocal as StemSession
+    from app.modules.multitracks.router import StemModel
+
+    master = tmp_path / "abc.wav"
+    master.write_bytes(b"RIFF-original")
+    (tmp_path / "abc.stream.mp3").write_bytes(b"x" * 1000)
+    with StemSession() as db:
+        db.add(
+            StemModel(
+                song_id=4242,
+                stem_name="Click",
+                filename="Click.wav",
+                format="wav",
+                content_type="audio/wav",
+                storage_path=str(master),
+            )
+        )
+        db.commit()
+
+    calls = []
+
+    def fake_mp3(source, target, *, spoken=False):
+        calls.append((source.name, spoken))
+        target.write_bytes(b"y" * 300)
+
+    monkeypatch.setattr(reencode, "to_stream_mp3", fake_mp3)
+    monkeypatch.setattr(reencode, "get_song_guide_master_path", lambda song: tmp_path / "no-guide.wav")
+    monkeypatch.setattr(reencode, "get_song_mix_master_path", lambda song: tmp_path / "no-mix.wav")
+
+    converted, before, after = reencode.reencode(4242)
+
+    assert (converted, before, after) == (1, 1000, 300)
+    assert calls == [("abc.wav", True)]  # el click se convierte liviano
+    assert master.read_bytes() == b"RIFF-original"
+    assert (tmp_path / "abc.stream.mp3").read_bytes() == b"y" * 300
+    assert not list(tmp_path.glob("*.tmp.mp3"))
