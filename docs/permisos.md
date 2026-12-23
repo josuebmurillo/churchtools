@@ -37,10 +37,11 @@ La app de músicos tiene dos roles. Cada uno trae sus permisos la primera vez qu
 | Rol | Permisos | Qué puede hacer |
 |---|---|---|
 | `music` (Músicos) | `music:general`, `music:ensayo`, `music:setlist`, `music:disponibilidad` | Ensayar, ver setlists, marcar sus días no disponibles y ver el rol del mes completo (solo lectura) |
-| `music_admin` (Músicos admin) | lo anterior + `music:canciones`, `music:rol` | Además, editar canciones, definir integrantes e instrumentos y **crear el rol** mensual |
+| `music_admin` (Músicos admin) | lo anterior + `music:canciones`, `music:rol` | Además, editar canciones, marcar los instrumentos de cada integrante y **crear el rol** mensual |
 
 - **Disponibilidad:** cada músico marca en el calendario los días que no puede tocar. La cuenta tiene que estar vinculada a su ficha de persona.
 - **Crear rol:** "Sugerir rol" reparte los puestos de cada culto del mes (por defecto: Dirección, Voz principal, 2 Coros, Teclado, Guitarra eléctrica, Guitarra acústica, Bajo y Batería) entre los integrantes que tocan ese instrumento y están disponibles, de forma pareja. Los cultos que ya pasaron y los ya guardados se conservan (salvo que se marque "Rehacer también los cultos ya guardados"). Cada puesto se puede cambiar antes de guardar.
+- **Integrantes:** son las personas de los equipos del ministerio de alabanza (se detecta por nombre: "Adoración" o "Alabanza", o se elige en Crear rol → Integrantes). Para sumar o quitar a alguien se usa Administración → Ministerios → Equipos; en música solo se marcan sus instrumentos y si está activo. Quien sale del equipo deja de aparecer y conserva sus instrumentos por si vuelve; los dados de baja (estado "Inactivo") no cuentan.
 - En cada culto se ve cuántos y quiénes del equipo están disponibles y quiénes no.
 - **Puestos variables (como piezas):** cada culto se arma a gusto: cada lugar se quita con su ✕ (con quien esté en él) y se suman lugares desde "Sumar: + Coros, + Teclado…" (hasta 12 por puesto). Un culto puede quedar sin guitarra, sin teclado o con 4 voces. Se guardan en `band_event_positions`; un culto sin puestos propios usa los de siempre.
 - **Invitados:** un puesto se puede llenar con el nombre de alguien que no tiene cuenta ni ficha en la app (`guest_name`). Los invitados no cuentan para repartir la carga ni para la disponibilidad.

@@ -53,9 +53,9 @@ def test_no_unexpected_business_routes():
         # Disponibilidad de músicos y rol mensual de bandas.
         ("GET", "/api/music/band-positions"),
         ("GET", "/api/music/musicians"),
-        ("POST", "/api/music/musicians"),
-        ("PUT", "/api/music/musicians/{musician_id}"),
-        ("DELETE", "/api/music/musicians/{musician_id}"),
+        ("GET", "/api/music/musicians/source"),
+        ("PUT", "/api/music/musicians/source"),
+        ("PUT", "/api/music/musicians/{person_id}"),
         ("GET", "/api/music/availability/me"),
         ("PUT", "/api/music/availability/me"),
         ("GET", "/api/music/availability"),

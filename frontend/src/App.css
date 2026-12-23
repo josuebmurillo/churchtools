@@ -7049,3 +7049,31 @@ textarea {
 .upload-progress__invalid {
   color: var(--danger);
 }
+
+/* Crear rol → Integrantes: de qué ministerio salen y quién no tiene instrumentos marcados */
+.musicians-source {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, transparent);
+}
+
+.musicians-source p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.musicians-source__pick {
+  max-width: 360px;
+}
+
+.musicians-list__tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.15);
+  color: #a16207;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
