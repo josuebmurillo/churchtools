@@ -454,7 +454,7 @@ const SongLibrary = ({
                     </div>
                     <div>
                       <dt>Multipista</dt>
-                      <dd>{stems.length > 0 ? `${stems.length} stems` : 'No'}</dd>
+                      <dd>{stems.length > 0 ? `${stems.length} ${stems.length === 1 ? 'pista' : 'pistas'}` : 'No'}</dd>
                     </div>
                   </dl>
                   {song.category || song.service_section ? (

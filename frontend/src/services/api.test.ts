@@ -22,6 +22,7 @@ describe('mensajes de error del servidor', () => {
     expect(readableDetail('<html>502 Bad Gateway</html>', 502)).toMatch(/servidor/)
     expect(readableDetail('', 403)).toMatch(/permiso/)
     expect(readableDetail('', 404)).toMatch(/No se encontró/)
+    expect(readableDetail('<html>413 Request Entity Too Large</html>', 413)).toMatch(/demasiado grande/)
     expect(readableDetail('', 418)).toMatch(/error 418/)
   })
 

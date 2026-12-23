@@ -5,10 +5,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import unicodedata
 import uuid
 import wave
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -876,59 +878,245 @@ def get_song_mix(song_id: int) -> MixAudioPublic:
     )
 
 
-@router.post("/upload", response_model=MultitrackUploadResponse)
-def upload_multitracks(
-    background_tasks: BackgroundTasks,
-    song_id: int = Form(...),
-    archive: UploadFile = File(...),
-) -> MultitrackUploadResponse:
-    filename = archive.filename or ""
-    if not filename.lower().endswith(".zip"):
-        raise HTTPException(status_code=400, detail="Solo se aceptan archivos ZIP.")
+# ---------------------------------------------------------------------------
+# Subida de multipistas
+#
+# El POST guarda el ZIP, revisa que traiga pistas y responde enseguida (202). La conversión corre en
+# segundo plano, varias pistas a la vez, y deja el avance en upload_status.json para que la app lo
+# muestre ("Preparando pistas: 3 de 9"). Las pistas anteriores se reemplazan solo si la nueva carga
+# termina bien: si algo falla, la canción conserva lo que tenía.
+# ---------------------------------------------------------------------------
 
-    with tempfile.TemporaryDirectory() as temp_dir:
-        temp_zip = Path(temp_dir) / f"upload-{uuid.uuid4().hex}.zip"
-        with open(temp_zip, "wb") as buffer:
-            shutil.copyfileobj(archive.file, buffer)
+UPLOAD_STATUS_FILENAME = "upload_status.json"
+UPLOAD_WORKERS = max(1, min(int(os.getenv("MULTITRACK_UPLOAD_WORKERS", "4")), os.cpu_count() or 1))
+# Si el backend se reinicia a mitad de una carga, el estado quedaría "procesando" para siempre.
+UPLOAD_STALE_SECONDS = int(os.getenv("MULTITRACK_UPLOAD_STALE_SECONDS", "1800"))
+UPLOAD_ACTIVE_STATUSES = {"queued", "extracting", "converting", "finishing"}
+AUDIO_SUFFIXES = {".mp3", ".wav"}
 
+
+class UploadStatusPublic(BaseModel):
+    song_id: int
+    status: str  # idle | queued | extracting | converting | finishing | done | failed
+    done: int = 0
+    total: int = 0
+    total_stems: int = 0
+    detail: str | None = None
+    updated_at: str = ""
+
+
+class MultitrackUploadAccepted(BaseModel):
+    song_id: int
+    total_stems: int
+    has_guide: bool
+    status: UploadStatusPublic
+
+
+def get_upload_status_path(song_id: int) -> Path:
+    return get_song_dir(song_id) / UPLOAD_STATUS_FILENAME
+
+
+def get_upload_staging_root() -> Path:
+    return Path(STORAGE_DIR) / ".uploads"
+
+
+def write_upload_status(song_id: int, status: str, **fields) -> UploadStatusPublic:
+    payload = UploadStatusPublic(
+        song_id=song_id, status=status, updated_at=datetime.utcnow().isoformat(), **fields
+    )
+    path = get_upload_status_path(song_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = path.with_suffix(".tmp")
+    temp_path.write_text(payload.model_dump_json(), encoding="utf-8")
+    temp_path.replace(path)  # la app lo lee cada segundo: nunca debe ver un archivo a medio escribir
+    return payload
+
+
+def read_upload_status(song_id: int) -> UploadStatusPublic:
+    path = get_upload_status_path(song_id)
+    if not path.exists():
+        return UploadStatusPublic(song_id=song_id, status="idle")
+    try:
+        status = UploadStatusPublic.model_validate_json(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return UploadStatusPublic(song_id=song_id, status="idle")
+
+    if status.status in UPLOAD_ACTIVE_STATUSES and status.updated_at:
         try:
-            extract_zip_archive(temp_zip, Path(temp_dir))
-        except zipfile.BadZipFile as exc:
-            raise HTTPException(status_code=400, detail="El archivo ZIP no es válido.") from exc
+            age = (datetime.utcnow() - datetime.fromisoformat(status.updated_at)).total_seconds()
+        except ValueError:
+            age = 0
+        if age > UPLOAD_STALE_SECONDS:
+            return status.model_copy(
+                update={"status": "failed", "detail": "La carga se interrumpió. Vuelve a subir el ZIP."}
+            )
+    return status
 
-        extracted_files = list_audio_files_in_directory(Path(temp_dir))
 
-        if not extracted_files:
-            raise HTTPException(status_code=400, detail="El ZIP no trae archivos .mp3 ni .wav.")
+def is_audio_entry(name: str) -> bool:
+    path = Path(name)
+    if any(part.startswith(".") or part == "__MACOSX" for part in path.parts):
+        return False  # basura que agregan macOS y algunos compresores
+    return path.suffix.lower() in AUDIO_SUFFIXES
 
-        remove_song_stems(song_id)
 
-        song_dir = get_song_dir(song_id)
+def plan_zip_contents(zip_path: Path) -> tuple[Path | None, list[Path]]:
+    """Guía y pistas que trae el ZIP, leyendo solo el índice (sin descomprimir)."""
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            names = [info.filename for info in archive.infolist() if not info.is_dir()]
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(
+            status_code=400, detail="El archivo no es un ZIP válido o llegó incompleto."
+        ) from exc
+
+    audio = [Path(name) for name in names if is_audio_entry(name)]
+    if not audio:
+        raise HTTPException(status_code=400, detail="El ZIP no trae archivos .mp3 ni .wav.")
+    guide = detect_guide_audio_file(audio)
+    stems = [path for path in audio if path != guide]
+    if not stems:
+        raise HTTPException(status_code=400, detail="El ZIP solo trae la guía: faltan las pistas de audio.")
+    return guide, stems
+
+
+def convert_stem(source: Path, song_dir: Path) -> tuple[Path, str]:
+    safe_name = Path(source.name).name
+    master_path = song_dir / f"{uuid.uuid4().hex}.wav"
+    to_master_wav(source, master_path)
+    stream_path = get_stream_path_from_master(master_path)
+    try:
+        to_stream_mp3(master_path, stream_path, spoken=is_spoken_stem(normalize_stem_name(safe_name)))
+    except HTTPException:
+        # Sin MP3 se ensaya igual con el WAV.
+        if stream_path.exists():
+            stream_path.unlink()
+    return master_path, safe_name
+
+
+def delete_master_and_stream(master_path: Path) -> None:
+    for path in (master_path, get_stream_path_from_master(master_path)):
+        if path.exists():
+            path.unlink()
+
+
+def process_multitrack_upload(song_id: int, staging_dir: Path) -> None:
+    zip_path = staging_dir / "upload.zip"
+    extracted_dir = staging_dir / "extracted"
+    song_dir = get_song_dir(song_id)
+    new_masters: list[Path] = []
+    try:
+        write_upload_status(song_id, "extracting", detail="Descomprimiendo el ZIP…")
+        extract_zip_archive(zip_path, extracted_dir)
+        zip_path.unlink()  # libera espacio antes de convertir
+        audio_files = [
+            path
+            for path in list_audio_files_in_directory(extracted_dir)
+            if is_audio_entry(str(path.relative_to(extracted_dir)))
+        ]
+        guide_file = detect_guide_audio_file(audio_files)
+        stem_files = sorted(
+            filter_stem_audio_files(audio_files, guide_file), key=lambda item: item.name.lower()
+        )
+        total = len(stem_files) + (1 if guide_file else 0)
         song_dir.mkdir(parents=True, exist_ok=True)
 
-        guide_audio_file = detect_guide_audio_file(extracted_files)
-        stem_files = filter_stem_audio_files(extracted_files, guide_audio_file)
-        guide_filename: str | None = None
+        done = 0
+        lock = threading.Lock()
 
-        if guide_audio_file:
+        def report_one() -> None:
+            nonlocal done
+            with lock:
+                done += 1
+                write_upload_status(
+                    song_id,
+                    "converting",
+                    done=done,
+                    total=total,
+                    total_stems=len(stem_files),
+                    detail=f"Preparando pistas: {done} de {total}",
+                )
+
+        write_upload_status(
+            song_id,
+            "converting",
+            done=0,
+            total=total,
+            total_stems=len(stem_files),
+            detail=f"Preparando pistas: 0 de {total}",
+        )
+
+        guide_master_tmp = staging_dir / "guide_track.wav"
+
+        def convert_guide() -> bool:
             try:
-                guide_master = get_song_guide_master_path(song_id)
-                guide_stream = get_stream_path_from_master(guide_master)
-                extract_guide_master_wav(guide_audio_file, guide_master, ffmpeg_bin=FFMPEG_BIN)
-                guide_filename = guide_audio_file.name
-                try:
-                    to_stream_mp3(guide_master, guide_stream, spoken=True)
-                except HTTPException:
-                    if guide_stream.exists():
-                        guide_stream.unlink()
-            except Exception as exc:
-                logger.warning("No se pudo analizar audio guía para song_id=%s: %s", song_id, exc)
+                extract_guide_master_wav(guide_file, guide_master_tmp, ffmpeg_bin=FFMPEG_BIN)
+                return True
+            except Exception as exc:  # una guía rota no impide ensayar con las pistas
+                logger.warning("No se pudo preparar la guía de song_id=%s: %s", song_id, exc)
+                return False
+            finally:
+                report_one()
+
+        def convert_and_report(source: Path) -> tuple[Path, str]:
+            try:
+                return convert_stem(source, song_dir)
+            finally:
+                report_one()
+
+        with ThreadPoolExecutor(max_workers=UPLOAD_WORKERS) as pool:
+            guide_future = pool.submit(convert_guide) if guide_file else None
+            futures = [pool.submit(convert_and_report, source) for source in stem_files]
+        # Al salir del bloque terminaron todas: si una falló, se borra lo que escribieron las demás.
+        new_masters = [future.result()[0] for future in futures if future.exception() is None]
+        failure = next((future.exception() for future in futures if future.exception() is not None), None)
+        if failure is not None:
+            raise failure
+        results = [future.result() for future in futures]
+        guide_ok = guide_future.result() if guide_future is not None else False
+
+        write_upload_status(
+            song_id,
+            "finishing",
+            done=total,
+            total=total,
+            total_stems=len(stem_files),
+            detail="Guardando las pistas…",
+        )
+        # Recién ahora se reemplaza lo anterior: la carga nueva ya está completa.
+        remove_song_stems(song_id)
+
+        guide_filename: str | None = None
+        if guide_ok:
+            guide_master = get_song_guide_master_path(song_id)
+            shutil.move(str(guide_master_tmp), guide_master)
+            guide_filename = guide_file.name
+            guide_stream = get_stream_path_from_master(guide_master)
+            try:
+                to_stream_mp3(guide_master, guide_stream, spoken=True)
+            except HTTPException:
+                if guide_stream.exists():
+                    guide_stream.unlink()
+
+        with SessionLocal() as db:
+            for master_path, safe_name in results:
+                db.add(
+                    StemModel(
+                        song_id=song_id,
+                        stem_name=normalize_stem_name(safe_name),
+                        filename=safe_name,
+                        format="wav",
+                        content_type="audio/wav",
+                        storage_path=str(master_path),
+                    )
+                )
+            db.commit()
+        new_masters = []  # ya son de la canción: no se borran si algo falla después
 
         analyze_guide = bool(guide_filename) and guide_analysis_available()
         if analyze_guide:
             write_analysis_status(song_id, status="queued", sections_found=0, attempts=0, detail="En cola")
         elif guide_filename:
-            # Sin el paquete de análisis (requirements-ml.txt) no se intenta; antes quedaba en "failed".
             write_analysis_status(
                 song_id,
                 status="unavailable",
@@ -945,53 +1133,77 @@ def upload_multitracks(
                 detail="No se detecto audio guia en el ZIP",
             )
 
-        if not stem_files:
-            raise HTTPException(status_code=400, detail="El ZIP no trae pistas de audio.")
-
-        created: list[StemModel] = []
-        with SessionLocal() as db:
-            for source in sorted(stem_files, key=lambda item: item.name.lower()):
-                safe_name = Path(source.name).name
-                target_name = f"{uuid.uuid4().hex}.wav"
-                master_path = song_dir / target_name
-                stream_path = get_stream_path_from_master(master_path)
-
-                to_master_wav(source, master_path)
-
-                try:
-                    to_stream_mp3(
-                        master_path, stream_path, spoken=is_spoken_stem(normalize_stem_name(safe_name))
-                    )
-                except HTTPException:
-                    if stream_path.exists():
-                        stream_path.unlink()
-
-                item = StemModel(
-                    song_id=song_id,
-                    stem_name=normalize_stem_name(safe_name),
-                    filename=safe_name,
-                    format="wav",
-                    content_type="audio/wav",
-                    storage_path=str(master_path),
-                )
-                db.add(item)
-                created.append(item)
-
-            db.commit()
-            for item in created:
-                db.refresh(item)
-
-        public_items = [stem_to_public(item) for item in created]
-        background_tasks.add_task(run_post_upload_tasks, song_id)
-        # El análisis tarda minutos: corre después de responder, para que las pistas se puedan usar ya.
-        if analyze_guide and guide_filename:
-            background_tasks.add_task(run_priority_structure_analysis, song_id, guide_filename)
-        return MultitrackUploadResponse(
-            song_id=song_id,
-            total_stems=len(public_items),
-            stems=public_items,
-            waveform=None,
+        write_upload_status(
+            song_id,
+            "done",
+            done=total,
+            total=total,
+            total_stems=len(results),
+            detail=f"Multipista lista: {len(results)} {'pista' if len(results) == 1 else 'pistas'}",
         )
+    except Exception as exc:
+        logger.exception("Falló la carga de multipistas de song_id=%s", song_id)
+        for master_path in new_masters:
+            delete_master_and_stream(master_path)
+        detail = (
+            exc.detail if isinstance(exc, HTTPException) else "No se pudieron preparar las pistas del ZIP."
+        )
+        write_upload_status(song_id, "failed", detail=str(detail))
+        return
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+    # Con las pistas ya disponibles: forma de onda, mezcla y secciones (pueden tardar).
+    run_post_upload_tasks(song_id)
+    if analyze_guide and guide_filename:
+        run_priority_structure_analysis(song_id, guide_filename)
+
+
+@router.post("/upload", response_model=MultitrackUploadAccepted, status_code=202)
+def upload_multitracks(
+    background_tasks: BackgroundTasks,
+    song_id: int = Form(...),
+    archive: UploadFile = File(...),
+) -> MultitrackUploadAccepted:
+    filename = archive.filename or ""
+    if not filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Solo se aceptan archivos ZIP.")
+    if read_upload_status(song_id).status in UPLOAD_ACTIVE_STATUSES:
+        raise HTTPException(
+            status_code=409, detail="Ya se están preparando pistas para esta canción. Espera a que termine."
+        )
+
+    staging_root = get_upload_staging_root()
+    for leftover in staging_root.glob(f"song_{song_id}_*"):
+        shutil.rmtree(leftover, ignore_errors=True)  # restos de una carga interrumpida
+    staging_dir = staging_root / f"song_{song_id}_{uuid.uuid4().hex}"
+    staging_dir.mkdir(parents=True)
+    try:
+        with open(staging_dir / "upload.zip", "wb") as buffer:
+            shutil.copyfileobj(archive.file, buffer, length=1024 * 1024)
+        guide, stems = plan_zip_contents(staging_dir / "upload.zip")
+    except BaseException:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
+    total = len(stems) + (1 if guide else 0)
+    status = write_upload_status(
+        song_id,
+        "queued",
+        done=0,
+        total=total,
+        total_stems=len(stems),
+        detail="En cola para preparar las pistas",
+    )
+    background_tasks.add_task(process_multitrack_upload, song_id, staging_dir)
+    return MultitrackUploadAccepted(
+        song_id=song_id, total_stems=len(stems), has_guide=guide is not None, status=status
+    )
+
+
+@router.get("/songs/{song_id}/upload-status", response_model=UploadStatusPublic)
+def get_song_upload_status(song_id: int) -> UploadStatusPublic:
+    return read_upload_status(song_id)
 
 
 @router.get("/stems/{stem_id}/file")

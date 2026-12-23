@@ -1,7 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { getPlatform, isMobile } from '../utils/platform'
-import { currentSectionIndex, describeGuideAnalysis, formatSectionTime, isGuideAnalysisPending, sectionName } from '../utils/multitracks'
+import {
+  currentSectionIndex,
+  formatMegabytes,
+  describeGuideAnalysis,
+  formatSectionTime,
+  isGuideAnalysisPending,
+  isServerUploadActive,
+  sectionName,
+  validateMultitrackZip,
+  type MultitrackServerUploadStatus,
+  type MultitrackUploadState,
+} from '../utils/multitracks'
+import MultitrackUploadProgress from '../components/MultitrackUploadProgress'
 import { useQuery } from '@tanstack/react-query'
 import { useStemStore } from '../store/stemStore'
 import type { StemState } from '../store/stemStore'
@@ -14,7 +26,7 @@ import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import MusicAvailability from '../components/MusicAvailability'
 import BandSchedulePlanner from '../components/BandSchedulePlanner'
 import { useApiData } from '../hooks/useApiData'
-import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail } from '../services/api'
+import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail, UploadAbortedError, uploadWithProgress } from '../services/api'
 import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import {
   buildCalendarDays,
@@ -245,9 +257,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [multitrackZipFile, setMultitrackZipFile] = useState<File | null>(null)
   const [uploadingMultitrackZip, setUploadingMultitrackZip] = useState(false)
   const [uploadingSongId, setUploadingSongId] = useState<number | null>(null)
-  const [uploadStartedAtMs, setUploadStartedAtMs] = useState<number | null>(null)
-  const [uploadClockTick, setUploadClockTick] = useState(0)
-  const [smoothedEtaSeconds, setSmoothedEtaSeconds] = useState<number | null>(null)
+  // Avance real de la carga del ZIP (bytes subidos y pistas preparadas en el servidor).
+  const [multitrackUpload, setMultitrackUpload] = useState<MultitrackUploadState | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const [deletingMultitracksSongId, setDeletingMultitracksSongId] = useState<number | null>(null)
   // El manejo de mixerPlaying, mixerPosition, etc. puede migrarse a zustand si se requiere estado global
     // Renderizar formas de onda de stems
@@ -1241,7 +1253,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   // El análisis de secciones sigue después de la subida: se pregunta hasta que termina.
   const uploadingAnalysisPending = uploadingSongId !== null
     && isGuideAnalysisPending(analysisStatusBySongId[uploadingSongId])
-  const shouldPollAnalysis = uploadingMultitrackZip || uploadingAnalysisPending
+  const shouldPollAnalysis = !uploadingMultitrackZip && uploadingAnalysisPending
 
   useEffect(() => {
     if (!uploadingSongId || !shouldPollAnalysis) return
@@ -1320,58 +1332,16 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }
   }, [showSongEditor, songForm.id, analysisStatusBySongId])
 
+  // Cerrar la pestaña mientras se sube cortaría la subida: se avisa antes.
   useEffect(() => {
-    if (!uploadingMultitrackZip) return
-
-    setUploadClockTick(Date.now())
-    const intervalId = window.setInterval(() => {
-      setUploadClockTick(Date.now())
-    }, 1000)
-
-    return () => {
-      window.clearInterval(intervalId)
+    if (multitrackUpload?.phase !== 'uploading') return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
     }
-  }, [uploadingMultitrackZip])
-
-  useEffect(() => {
-    if (!uploadingMultitrackZip || !uploadStartedAtMs) {
-      setSmoothedEtaSeconds(null)
-      return
-    }
-
-    const currentEditorStatus = uploadingSongId ? (analysisStatusBySongId[uploadingSongId] ?? null) : null
-
-    let progressValue: number | null = null
-    if (!multitrackZipFile && !uploadingMultitrackZip && !currentEditorStatus) {
-      progressValue = null
-    } else if (currentEditorStatus?.status === 'done' || currentEditorStatus?.status === 'failed') {
-      progressValue = 100
-    } else if (currentEditorStatus?.status === 'running') {
-      const dynamic = 40 + (currentEditorStatus.attempts * 20) + (currentEditorStatus.sections_found * 8)
-      progressValue = Math.max(35, Math.min(95, dynamic))
-    } else if (currentEditorStatus?.status === 'queued') {
-      progressValue = 25
-    } else if (uploadingMultitrackZip) {
-      progressValue = 12
-    } else {
-      progressValue = 0
-    }
-
-    if (progressValue === null) {
-      setSmoothedEtaSeconds(null)
-      return
-    }
-
-    const progress = Math.max(1, Math.min(99, progressValue))
-    const elapsedSeconds = Math.max(1, Math.floor((uploadClockTick - uploadStartedAtMs) / 1000))
-    const estimatedTotalSeconds = Math.round((elapsedSeconds * 100) / progress)
-    const nextRawEtaSeconds = Math.max(0, estimatedTotalSeconds - elapsedSeconds)
-
-    setSmoothedEtaSeconds((previous) => {
-      if (previous === null) return nextRawEtaSeconds
-      return Math.max(0, Math.round((previous * 0.72) + (nextRawEtaSeconds * 0.28)))
-    })
-  }, [uploadingMultitrackZip, uploadStartedAtMs, uploadClockTick, multitrackZipFile, analysisStatusBySongId, uploadingSongId])
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [multitrackUpload?.phase])
 
   useEffect(() => {
     const songId = practiceSong?.songId
@@ -2220,56 +2190,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return analysisStatusBySongId[uploadingSongId] ?? null
   }, [uploadingSongId, analysisStatusBySongId])
 
-  const isEditorUploadInProgress = uploadingMultitrackZip
-    || editorAnalysisStatus?.status === 'queued'
-    || editorAnalysisStatus?.status === 'running'
-
-  const editorUploadProgress = useMemo(() => {
-    if (!isEditorUploadInProgress) return null
-
-    if (editorAnalysisStatus?.status === 'running') {
-      const dynamic = 40 + (editorAnalysisStatus.attempts * 20) + (editorAnalysisStatus.sections_found * 8)
-      return Math.max(35, Math.min(95, dynamic))
-    }
-    if (editorAnalysisStatus?.status === 'queued') return 25
-    if (uploadingMultitrackZip) return 12
-    return 0
-  }, [isEditorUploadInProgress, uploadingMultitrackZip, editorAnalysisStatus])
-
-  const editorUploadProgressMessage = useMemo(() => {
-    if (!multitrackZipFile && !uploadingMultitrackZip && !editorAnalysisStatus) return ''
-    if (!editorAnalysisStatus) {
-      return uploadingMultitrackZip
-        ? 'Subiendo el ZIP y preparando las pistas…'
-        : 'ZIP listo para procesar.'
-    }
-
-    if (uploadingMultitrackZip) {
-      return 'Subiendo el ZIP y preparando las pistas…'
-    }
-
-    return describeGuideAnalysis(editorAnalysisStatus) ?? 'Procesando multipistas…'
-  }, [multitrackZipFile, uploadingMultitrackZip, editorAnalysisStatus])
-
-  const editorUploadStatusLabel = useMemo(() => {
-    if (!editorAnalysisStatus?.status) return 'Procesando'
-    const status = editorAnalysisStatus.status.toLowerCase()
-    if (status === 'queued') return 'En cola'
-    if (status === 'running') return 'Analizando'
-    if (status === 'done') return 'Completado'
-    if (status === 'failed') return 'Sin secciones'
-    if (status === 'unavailable') return 'Pistas listas'
-    if (status === 'not_applicable') return 'Pistas listas'
-    return 'Procesando'
-  }, [editorAnalysisStatus])
-
-  const editorUploadEtaMessage = useMemo(() => {
-    if (!uploadingMultitrackZip) return ''
-    if (smoothedEtaSeconds === null) return ''
-    const minutes = Math.floor(smoothedEtaSeconds / 60)
-    const seconds = smoothedEtaSeconds % 60
-    return `ETA ${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-  }, [uploadingMultitrackZip, smoothedEtaSeconds])
+  // Después de preparar las pistas, el análisis de secciones sigue en el servidor.
+  const editorAnalysisMessage = editorAnalysisStatus && !uploadingMultitrackZip && isGuideAnalysisPending(editorAnalysisStatus)
+    ? describeGuideAnalysis(editorAnalysisStatus)
+    : null
 
   const waveformBars = useMemo(
     () =>
@@ -2374,37 +2298,70 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return () => window.removeEventListener('keydown', handleKeydown)
   }, [activeSection, hasPreviousSong, hasNextSong, moveFocusedSong, showPracticeNavigation])
 
-  const uploadMultitrackArchive = async (songId: number, file: File) => {
+  const waitForUploadProcessing = async (songId: number): Promise<MultitrackServerUploadStatus> => {
+    const deadline = Date.now() + 30 * 60 * 1000
+    let failures = 0
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000))
+      try {
+        const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/upload-status`))
+        if (!response.ok) throw new Error(readableDetail(await response.text(), response.status))
+        const status = (await response.json()) as MultitrackServerUploadStatus
+        failures = 0
+        setMultitrackUpload((previous) => (previous ? { ...previous, server: status } : previous))
+        if (!isServerUploadActive(status.status)) return status
+      } catch (error) {
+        // Un corte breve de red no detiene nada: el servidor sigue preparando las pistas.
+        failures += 1
+        if (failures >= 20) throw error instanceof Error ? error : new Error('No se pudo consultar el avance.')
+      }
+    }
+    throw new Error('Preparar las pistas está tardando demasiado. Revisa la canción en unos minutos.')
+  }
+
+  const uploadMultitrackArchive = async (songId: number, file: File): Promise<number> => {
+    const invalid = validateMultitrackZip(file)
+    if (invalid) throw new Error(invalid)
+
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
     setUploadingMultitrackZip(true)
     setUploadingSongId(songId)
-    setUploadStartedAtMs(Date.now())
-    setUploadClockTick(Date.now())
-    setSmoothedEtaSeconds(null)
-    setAnalysisStatusBySongId((previous) => ({
-      ...previous,
-      [songId]: {
-        song_id: songId,
-        status: 'queued',
-        sections_found: 0,
-        attempts: 0,
-        updated_at: new Date().toISOString(),
-        detail: 'Iniciando carga del ZIP',
-      },
-    }))
+    setMultitrackUpload({ phase: 'uploading', fileName: file.name, loaded: 0, total: file.size, startedAt: Date.now() })
+
     const formData = new FormData()
     formData.append('song_id', String(songId))
     formData.append('archive', file)
 
     try {
-      const response = await authFetch(buildUrl('multitracks', '/upload'), {
-        method: 'POST',
-        body: formData,
-      })
-      if (!response.ok) {
-        const detail = await response.text()
-        throw new Error(detail ? readableDetail(detail, response.status) : 'No se pudo subir el ZIP de multipistas.')
+      let lastPaint = 0
+      const response = await uploadWithProgress(
+        buildUrl('multitracks', '/upload'),
+        formData,
+        ({ loaded, total }) => {
+          const now = Date.now()
+          if (now - lastPaint < 150 && loaded < total) return
+          lastPaint = now
+          setMultitrackUpload((previous) => (previous?.phase === 'uploading' ? { ...previous, loaded, total } : previous))
+        },
+        controller.signal,
+      )
+      if (response.status !== 202 && response.status !== 200) {
+        throw new Error(readableDetail(response.body, response.status))
       }
-      const payload = (await response.json()) as { total_stems?: number }
+      const accepted = JSON.parse(response.body) as { status: MultitrackServerUploadStatus }
+      setMultitrackUpload((previous) =>
+        previous ? { ...previous, phase: 'processing', loaded: previous.total, server: accepted.status } : previous
+      )
+
+      const final = await waitForUploadProcessing(songId)
+      if (final.status !== 'done') {
+        const message = final.detail || 'No se pudieron preparar las pistas del ZIP.'
+        setMultitrackUpload((previous) => (previous ? { ...previous, phase: 'failed', error: message } : previous))
+        throw new Error(message)
+      }
+      setMultitrackUpload((previous) => (previous ? { ...previous, phase: 'done', server: final } : previous))
+
       try {
         const statusResponse = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (statusResponse.ok) {
@@ -2412,7 +2369,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
           setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: statusPayload }))
         }
       } catch {
-        // No-op: polling effect keeps trying while upload is active.
+        // Sin estado del análisis se ensaya igual; se vuelve a pedir al abrir el ensayo.
       }
       void refetchMultitrackStems()
       setStructureMarkersBySongId((previous) => {
@@ -2425,15 +2382,25 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         delete next[songId]
         return next
       })
-      setActionStatus(
-        `Multipista cargada: ${payload.total_stems ?? 0} ${(payload.total_stems ?? 0) === 1 ? 'pista' : 'pistas'}`
-      )
+      return final.total_stems
+    } catch (error) {
+      if (!(error instanceof UploadAbortedError)) {
+        const message = error instanceof Error ? error.message : 'No se pudo subir el ZIP.'
+        setMultitrackUpload((previous) =>
+          previous && previous.phase !== 'failed' ? { ...previous, phase: 'failed', error: message } : previous
+        )
+      } else {
+        setMultitrackUpload(null)
+      }
+      throw error
     } finally {
+      uploadAbortRef.current = null
       setUploadingMultitrackZip(false)
-      setUploadStartedAtMs(null)
-      setUploadClockTick(0)
-      setSmoothedEtaSeconds(null)
     }
+  }
+
+  const handleCancelMultitrackUpload = () => {
+    uploadAbortRef.current?.abort()
   }
 
   const handleCreateSong = async (event: FormEvent) => {
@@ -2495,12 +2462,14 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       }
 
       let zipUploadErrorMessage: string | null = null
+      let uploadedStems: number | null = null
       if (multitrackZipFile) {
         try {
-          await uploadMultitrackArchive(savedSong.id, multitrackZipFile)
+          uploadedStems = await uploadMultitrackArchive(savedSong.id, multitrackZipFile)
         } catch (uploadError) {
-          zipUploadErrorMessage =
-            uploadError instanceof Error ? uploadError.message : 'No se pudo subir el ZIP de multipistas'
+          zipUploadErrorMessage = uploadError instanceof UploadAbortedError
+            ? 'cancelaste la subida'
+            : uploadError instanceof Error ? uploadError.message : 'No se pudo subir el ZIP de multipistas'
         }
       }
 
@@ -2508,14 +2477,21 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       if (zipUploadErrorMessage) {
         setActionStatus(
-          `Canción guardada, pero falló la carga del ZIP: ${zipUploadErrorMessage}`
+          zipUploadErrorMessage === 'cancelaste la subida'
+            ? 'Canción guardada. Cancelaste la subida del ZIP: las pistas anteriores siguen igual.'
+            : `Canción guardada, pero falló la carga del ZIP: ${zipUploadErrorMessage}`
         )
         setSongForm((previous) => ({ ...previous, id: String(savedSong.id) }))
       } else {
         setSongForm(EMPTY_SONG_FORM)
         setMultitrackZipFile(null)
         setShowSongEditor(false)
-        setActionStatus(songForm.id ? 'Canción actualizada' : 'Canción guardada')
+        const saved = songForm.id ? 'Canción actualizada' : 'Canción guardada'
+        setActionStatus(
+          uploadedStems === null
+            ? saved
+            : `${saved} y multipista lista: ${uploadedStems} ${uploadedStems === 1 ? 'pista' : 'pistas'}.`
+        )
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Error guardando canción'
@@ -2550,19 +2526,17 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       notes: song.notes ?? '',
     })
     setUploadingSongId(song.id)
-    setUploadStartedAtMs(null)
-    setUploadClockTick(0)
-    setSmoothedEtaSeconds(null)
+    setMultitrackUpload(null)
     setShowSongEditor(true)
   }
 
   const handleCancelEditSong = () => {
+    // Si todavía se está subiendo, se corta; si ya se está preparando, el servidor termina solo.
+    uploadAbortRef.current?.abort()
     setSongForm(EMPTY_SONG_FORM)
     setMultitrackZipFile(null)
     setUploadingSongId(null)
-    setUploadStartedAtMs(null)
-    setUploadClockTick(0)
-    setSmoothedEtaSeconds(null)
+    setMultitrackUpload(null)
     setShowSongEditor(false)
   }
 
@@ -2570,9 +2544,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     setSongForm({ ...EMPTY_SONG_FORM, status: 'activa' })
     setMultitrackZipFile(null)
     setUploadingSongId(null)
-    setUploadStartedAtMs(null)
-    setUploadClockTick(0)
-    setSmoothedEtaSeconds(null)
+    setMultitrackUpload(null)
     setShowSongEditor(true)
   }
 
@@ -4096,35 +4068,34 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                         onChange={(event) => setMultitrackZipFile(event.target.files?.[0] ?? null)}
                         disabled={uploadingMultitrackZip}
                       />
-                      {multitrackZipFile ? <small className="muted">Seleccionado: {multitrackZipFile.name}</small> : null}
-                      {uploadingMultitrackZip ? <small className="muted">Procesando ZIP de multipistas...</small> : null}
-                      {isEditorUploadInProgress && editorUploadProgress !== null ? (
-                        <div className="upload-progress" role="status" aria-live="polite">
-                          <div className="upload-progress__track" aria-hidden="true">
-                            <span
-                              className={`upload-progress__fill ${editorAnalysisStatus?.status === 'failed' ? 'is-error' : ''}`}
-                              style={{ width: `${editorUploadProgress}%` }}
-                            />
-                          </div>
-                          <div className="upload-progress__meta">
-                            <small className="upload-progress__detail">{editorUploadProgressMessage}</small>
-                            <small className="upload-progress__summary">
-                              <span
-                                className={`upload-progress__status ${editorAnalysisStatus?.status === 'failed' ? 'is-error' : ''}`}
-                              >
-                                {editorUploadStatusLabel}
-                              </span>
-                              <span>{Math.round(editorUploadProgress)}%</span>
-                              {editorUploadEtaMessage ? <span className="muted">{editorUploadEtaMessage}</span> : null}
-                            </small>
-                          </div>
-                        </div>
+                      {multitrackZipFile ? (
+                        <small className={validateMultitrackZip(multitrackZipFile) ? 'upload-progress__invalid' : 'muted'}>
+                          {validateMultitrackZip(multitrackZipFile)
+                            ?? `Seleccionado: ${multitrackZipFile.name} (${formatMegabytes(multitrackZipFile.size)})`}
+                        </small>
                       ) : null}
                     </label>
+                    {multitrackUpload ? (
+                      <MultitrackUploadProgress upload={multitrackUpload} onCancel={handleCancelMultitrackUpload} />
+                    ) : null}
+                    {editorAnalysisMessage ? <small className="muted">{editorAnalysisMessage}</small> : null}
 
                     <div className="row-actions">
-                      <button className="primary" type="submit" disabled={savingSong || uploadingMultitrackZip || uploadingPdf}>
-                        {savingSong
+                      <button
+                        className="primary"
+                        type="submit"
+                        disabled={
+                          savingSong
+                          || uploadingMultitrackZip
+                          || uploadingPdf
+                          || Boolean(multitrackZipFile && validateMultitrackZip(multitrackZipFile))
+                        }
+                      >
+                        {multitrackUpload?.phase === 'uploading'
+                          ? 'Subiendo ZIP...'
+                          : multitrackUpload?.phase === 'processing'
+                            ? 'Preparando pistas...'
+                            : savingSong
                           ? 'Guardando...'
                           : uploadingPdf
                             ? 'Subiendo PDF...'
@@ -4137,7 +4108,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                           className="action-button danger"
                           type="button"
                           onClick={() => void handleDeleteSongMultitracks(editingSongId)}
-                          disabled={editingSongStemsCount === 0 || deletingMultitracksSongId === editingSongId}
+                          disabled={editingSongStemsCount === 0 || deletingMultitracksSongId === editingSongId || uploadingMultitrackZip}
                         >
                           {deletingMultitracksSongId === editingSongId ? 'Borrando...' : 'Borrar multipistas'}
                         </button>

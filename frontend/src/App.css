@@ -1251,6 +1251,106 @@ nav button:hover {
   color: color-mix(in srgb, var(--danger) 88%, var(--text));
 }
 
+/* Carga de un ZIP de multipistas: nombre, porcentaje y los dos pasos. */
+.upload-progress__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.upload-progress__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+}
+
+.upload-progress__percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--primary) 82%, var(--text));
+}
+
+.upload-progress__percent.is-error {
+  color: var(--danger);
+}
+
+.upload-steps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.upload-steps__item {
+  display: grid;
+  grid-template-columns: 1.2rem auto 1fr;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.upload-steps__icon {
+  text-align: center;
+  font-weight: 700;
+}
+
+.upload-steps__detail {
+  justify-self: end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-steps__item.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.upload-steps__item.is-active .upload-steps__icon {
+  color: var(--primary);
+  animation: upload-step-pulse 1.2s ease-in-out infinite;
+}
+
+.upload-steps__item.is-done .upload-steps__icon {
+  color: var(--primary);
+}
+
+.upload-steps__item.is-error {
+  color: var(--danger);
+}
+
+@keyframes upload-step-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-steps__item.is-active .upload-steps__icon {
+    animation: none;
+  }
+}
+
+.upload-progress__cancel {
+  justify-self: start;
+}
+
+@media (max-width: 520px) {
+  .upload-steps__item {
+    grid-template-columns: 1.2rem 1fr;
+  }
+
+  .upload-steps__detail {
+    grid-column: 2;
+    justify-self: start;
+    text-align: left;
+  }
+}
+
 .tree {
   width: 100%;
   overflow-x: auto;
@@ -6944,4 +7044,8 @@ textarea {
   .music-stem-row__meta strong {
     font-size: 0.7rem;
   }
+}
+
+.upload-progress__invalid {
+  color: var(--danger);
 }

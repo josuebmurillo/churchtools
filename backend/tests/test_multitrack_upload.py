@@ -60,7 +60,7 @@ def test_upload_without_analysis_package_leaves_stems_ready(client, no_ffmpeg, m
     monkeypatch.setattr(multitracks, "run_priority_structure_analysis", must_not_run)
 
     response = _upload(client, headers, song_id, "Guide.wav", "Bass.wav", "Keys 1.wav")
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
     assert response.json()["total_stems"] == 2  # la guía no cuenta como pista
 
     stems = client.get(f"/api/multitracks/songs/{song_id}/stems", headers=headers).json()
@@ -80,8 +80,121 @@ def test_upload_runs_analysis_after_responding(client, no_ffmpeg, monkeypatch):
     )
 
     response = _upload(client, headers, song_id, "Guide.wav", "Bass.wav")
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
     assert calls == [(song_id, "Guide.wav")]
+
+
+def _status(client, headers, song_id: int) -> dict:
+    response = client.get(f"/api/multitracks/songs/{song_id}/upload-status", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _stem_files(client, headers, song_id: int) -> list[str]:
+    stems = client.get(f"/api/multitracks/songs/{song_id}/stems", headers=headers).json()
+    return sorted(stem["filename"] for stem in stems)
+
+
+def test_upload_reports_progress_until_done(client, no_ffmpeg, monkeypatch):
+    headers = user_headers(client, "multipista3", "music:canciones")
+    song_id = _song(client, headers)
+    monkeypatch.setattr(multitracks, "guide_analysis_available", lambda: False)
+    seen: list[tuple[str, int, int]] = []
+    original = multitracks.write_upload_status
+
+    def spy(song, status, **fields):
+        seen.append((status, fields.get("done", 0), fields.get("total", 0)))
+        return original(song, status, **fields)
+
+    monkeypatch.setattr(multitracks, "write_upload_status", spy)
+
+    assert _status(client, headers, song_id)["status"] == "idle"
+    response = _upload(client, headers, song_id, "Guide.wav", "Bass.wav", "Keys 1.wav", "Click.wav")
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["total_stems"] == 3 and body["has_guide"] is True
+    assert body["status"]["status"] == "queued" and body["status"]["total"] == 4
+
+    statuses = [status for status, _, _ in seen]
+    assert statuses[0] == "queued" and statuses[-1] == "done"
+    assert {"extracting", "converting", "finishing"} <= set(statuses)
+    converting = sorted(done for status, done, _ in seen if status == "converting")
+    assert converting == [0, 1, 2, 3, 4]  # una vez por pista y la guía, sin saltos
+
+    final = _status(client, headers, song_id)
+    assert final["status"] == "done" and final["total_stems"] == 3
+    assert _stem_files(client, headers, song_id) == ["Bass.wav", "Click.wav", "Keys 1.wav"]
+    assert not any(multitracks.get_upload_staging_root().glob(f"song_{song_id}_*"))  # sin restos
+
+
+def test_zip_without_stems_is_rejected_and_keeps_previous_tracks(client, no_ffmpeg, monkeypatch):
+    headers = user_headers(client, "multipista4", "music:canciones")
+    song_id = _song(client, headers)
+    monkeypatch.setattr(multitracks, "guide_analysis_available", lambda: False)
+    assert _upload(client, headers, song_id, "Bass.wav").status_code == 202
+
+    only_guide = _upload(client, headers, song_id, "Guide.wav")
+    assert only_guide.status_code == 400
+    assert "guía" in only_guide.json()["detail"]
+
+    not_audio = _upload(client, headers, song_id, "notas.txt")
+    assert not_audio.status_code == 400
+
+    broken = client.post(
+        "/api/multitracks/upload",
+        data={"song_id": str(song_id)},
+        files={"archive": ("pistas.zip", b"esto no es un zip", "application/zip")},
+        headers=headers,
+    )
+    assert broken.status_code == 400
+    assert _stem_files(client, headers, song_id) == ["Bass.wav"]
+
+
+def test_failed_conversion_keeps_previous_tracks(client, no_ffmpeg, monkeypatch):
+    headers = user_headers(client, "multipista5", "music:canciones")
+    song_id = _song(client, headers)
+    monkeypatch.setattr(multitracks, "guide_analysis_available", lambda: False)
+    assert _upload(client, headers, song_id, "Bass.wav").status_code == 202
+    song_dir = multitracks.get_song_dir(song_id)
+    files_before = sorted(path.name for path in song_dir.glob("*.wav"))
+
+    def broken(source, target, *args, **kwargs):
+        if "Drums" in Path(source).name:
+            raise multitracks.HTTPException(status_code=500, detail="No se pudo convertir stem a WAV master")
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+    monkeypatch.setattr(multitracks, "to_master_wav", broken)
+    response = _upload(client, headers, song_id, "Keys.wav", "Drums.wav", "Pad.wav")
+    assert response.status_code == 202  # el problema aparece al convertir, después de responder
+
+    status = _status(client, headers, song_id)
+    assert status["status"] == "failed"
+    assert "convertir" in status["detail"]
+    assert _stem_files(client, headers, song_id) == ["Bass.wav"]
+    assert sorted(path.name for path in song_dir.glob("*.wav")) == files_before  # sin archivos sueltos
+
+
+def test_second_upload_while_processing_is_rejected(client, no_ffmpeg, monkeypatch):
+    headers = user_headers(client, "multipista6", "music:canciones")
+    song_id = _song(client, headers)
+    multitracks.write_upload_status(song_id, "converting", done=1, total=5)
+    response = _upload(client, headers, song_id, "Bass.wav")
+    assert response.status_code == 409
+
+
+def test_interrupted_upload_is_reported_as_failed(client, no_ffmpeg, monkeypatch):
+    headers = user_headers(client, "multipista7", "music:canciones")
+    song_id = _song(client, headers)
+    multitracks.write_upload_status(song_id, "converting", done=1, total=5)
+    monkeypatch.setattr(multitracks, "UPLOAD_STALE_SECONDS", -1)
+    status = _status(client, headers, song_id)
+    assert status["status"] == "failed" and "interrumpió" in status["detail"]
+    assert _upload(client, headers, song_id, "Bass.wav").status_code == 202  # se puede volver a subir
+
+
+def test_upload_status_requires_session(client):
+    assert client.get("/api/multitracks/songs/1/upload-status").status_code == 401
 
 
 @pytest.mark.parametrize(

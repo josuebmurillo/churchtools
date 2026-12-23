@@ -119,6 +119,16 @@ Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `arc
 
 Al subir un ZIP se guarda el WAV original y, para ensayar, un MP3 liviano por pista: estéreo a 160 kbps para instrumentos y mono a 96 kbps para click, cues y guía. Una canción de 4 minutos con 9 pistas pesa unos 40 MB (antes unos 90 MB).
 
+### Carga de un ZIP
+
+1. El navegador sube el archivo y muestra los MB enviados y el tiempo que falta. nginx acepta hasta 2 GB en `/api/multitracks/upload` y lo pasa al backend sin guardarlo antes en su disco, así el avance es real.
+2. El backend revisa el índice del ZIP (que traiga pistas y no solo la guía), responde `202` y prepara las pistas en segundo plano, varias a la vez (`MULTITRACK_UPLOAD_WORKERS`, por defecto 4). El avance queda en `GET /api/multitracks/songs/{id}/upload-status` (`queued`, `extracting`, `converting` con `done`/`total`, `finishing`, `done` o `failed`).
+3. Las pistas anteriores se reemplazan solo cuando la carga nueva terminó bien: si falla o se cancela, la canción queda como estaba. Mientras se prepara una carga no se acepta otra para la misma canción (`409`); si el backend se reinicia a mitad, el estado pasa a `failed` a los 30 minutos (`MULTITRACK_UPLOAD_STALE_SECONDS`) y se puede volver a subir.
+
+Con 9 pistas de 4 minutos (ZIP de 234 MB) preparar todo tarda unos 14 s (antes 28 s, una pista tras otra).
+
+### Audio para ensayar
+
 - Las URL firmadas del audio se mantienen iguales por tramos de 6 horas y el backend responde con `Cache-Control: private` y `ETag`: al volver a abrir una canción, el navegador reutiliza lo que ya descargó.
 - La calidad se cambia con `MULTITRACK_STREAM_BITRATE` y `MULTITRACK_STREAM_BITRATE_SPOKEN`.
 - Para reconvertir las multipistas ya subidas (el WAV original no se toca):
