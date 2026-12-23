@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 def analyze_guide_audio(
-    guide_audio_path: Path, model_name: str = "tiny", song_id: int | None = None
+    guide_audio_path: Path, model_name: str = "base", song_id: int | None = None
 ) -> list[dict[str, str]]:
     import json
     import os
@@ -32,7 +32,8 @@ def analyze_guide_audio(
         words = align_words_with_whisperx(guide_audio_path, result)
         logger.info("WhisperX alignment aplicado para %s (%s palabras)", guide_audio_path.name, len(words))
     except Exception as exc:
-        logger.warning("WhisperX alignment no disponible para %s: %s", guide_audio_path.name, exc)
+        # En CPU está desactivado a propósito: se usan los tiempos por palabra de la transcripción.
+        logger.debug("WhisperX alignment no disponible para %s: %s", guide_audio_path.name, exc)
         for segment in result.get("segments", []):
             for word in segment.get("words", []) or []:
                 words.append(word)

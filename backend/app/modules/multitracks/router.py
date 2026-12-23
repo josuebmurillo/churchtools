@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import logging
 import os
@@ -26,6 +25,7 @@ from .audio_extractor import extract_guide_master_wav
 from .guide_analyzer import analyze_guide_audio
 from .guide_detector import detect_guide_audio_file, filter_stem_audio_files
 from .structure_exporter import export_structure_json
+from .whisper_transcriber import transcription_available
 from .zip_handler import extract_zip_archive, list_audio_files_in_directory
 
 router = APIRouter()
@@ -33,7 +33,8 @@ router = APIRouter()
 STORAGE_DIR = os.getenv("MULTITRACKS_STORAGE_DIR", "/data/multitracks")
 FFMPEG_BIN = os.getenv("MULTITRACKS_FFMPEG_BIN", "ffmpeg")
 WAVEFORM_BINS_DEFAULT = int(os.getenv("MULTITRACKS_WAVEFORM_BINS", "180"))
-WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "tiny")
+# "base" reconoce bien las indicaciones habladas de la guía ("Verso", "Coro"...); "tiny" se equivoca más.
+WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "base")
 STRUCTURE_RETRY_ATTEMPTS = int(os.getenv("MULTITRACKS_STRUCTURE_RETRY_ATTEMPTS", "4"))
 STRUCTURE_RETRY_SLEEP_SECONDS = float(os.getenv("MULTITRACKS_STRUCTURE_RETRY_SLEEP_SECONDS", "4"))
 ANALYSIS_PASS_1_SECONDS = int(os.getenv("MULTITRACKS_ANALYSIS_PASS_1_SECONDS", "180"))
@@ -566,8 +567,8 @@ def generate_and_store_song_mix(song_id: int) -> None:
 
 
 def guide_analysis_available() -> bool:
-    """La detección de secciones usa whisper, que es opcional (requirements-ml.txt)."""
-    return importlib.util.find_spec("whisper") is not None
+    """La detección de secciones necesita un motor de transcripción (requirements-ml.txt)."""
+    return transcription_available()
 
 
 def run_priority_structure_analysis(song_id: int, guide_filename: str) -> None:

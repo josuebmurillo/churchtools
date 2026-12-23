@@ -2913,19 +2913,41 @@ nav button:hover {
 }
 
 .music-structure-marker {
-  width: 28px;
-  height: 28px;
+  min-height: 30px;
+  padding: 0.2rem 0.6rem;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
   background: color-mix(in srgb, var(--primary) 14%, var(--surface));
   color: var(--text);
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-size: 0.74rem;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 0.35rem;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.music-structure-marker__time {
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* La sección que está sonando. */
+.music-structure-marker.is-current {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.music-structure-marker.is-current:hover:not(:disabled) {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+}
+
+.music-structure-marker.is-current .music-structure-marker__time {
+  color: color-mix(in srgb, #fff 82%, transparent);
 }
 
 .music-structure-marker:hover:not(:disabled) {

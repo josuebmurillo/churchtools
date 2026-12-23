@@ -16,13 +16,18 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Whisper (y torch) pesan varios GB: solo se instalan si se pide explícitamente.
+# Detección de secciones de la guía (faster-whisper, sin torch). El modelo se descarga al construir,
+# así el análisis no depende de internet ni se vuelve a bajar en cada arranque.
 ARG WITH_ML=false
+ARG WHISPER_MODEL=base
+ENV MULTITRACKS_WHISPER_MODEL=${WHISPER_MODEL} \
+    MULTITRACKS_WHISPER_MODEL_DIR=/opt/whisper-models \
+    HF_HUB_OFFLINE=1
 COPY requirements-ml.txt .
 RUN if [ "$WITH_ML" = "true" ]; then \
-      pip install "setuptools<81" wheel \
-      && pip install --index-url https://download.pytorch.org/whl/cpu torch==2.3.1 \
-      && pip install --no-build-isolation -r requirements-ml.txt; \
+      pip install -r requirements-ml.txt \
+      && HF_HUB_OFFLINE=0 python -c "from faster_whisper import WhisperModel; WhisperModel('${WHISPER_MODEL}', device='cpu', compute_type='int8', download_root='/opt/whisper-models')" \
+      && chmod -R a+rX /opt/whisper-models; \
     fi
 
 COPY app ./app

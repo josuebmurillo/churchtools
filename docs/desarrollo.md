@@ -51,7 +51,7 @@ docker compose up -d --build
 docker compose logs -f backend
 ```
 
-Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La imagen crece varios GB.
+La detección automática de secciones (faster-whisper, modelo `base`) viene activada y agrega unos 0,5 GB a la imagen del backend. Para quitarla: `WITH_SECTION_ANALYSIS=false` en `.env` y reconstruir. `WHISPER_MODEL` elige el modelo (`tiny`, `base` o `small`); se descarga al construir la imagen.
 
 ### Puertos y HTTPS
 
@@ -128,7 +128,7 @@ docker compose exec backend python -m app.modules.multitracks.reencode          
 docker compose exec backend python -m app.modules.multitracks.reencode --song 105 # una canción
 ```
 
-- La detección automática de secciones necesita `requirements-ml.txt` (whisper). Sin ese paquete la guía queda como "no disponible" y se ensaya con la barra de tiempo.
+- La detección de secciones transcribe la pista guía (unos 2-6 s por canción) y busca las indicaciones habladas ("Intro", "Verso", "Coro"...). Si la imagen se construyó sin ella, la guía queda como "no disponible" y se ensaya con la barra de tiempo. Para volver a analizar una canción ya subida: `docker compose exec backend python -m app.modules.multitracks.reanalyze --song 105`.
 
 ## Pruebas
 

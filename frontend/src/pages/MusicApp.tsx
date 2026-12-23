@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { getPlatform, isMobile } from '../utils/platform'
-import { describeGuideAnalysis, isGuideAnalysisPending } from '../utils/multitracks'
+import { currentSectionIndex, describeGuideAnalysis, formatSectionTime, isGuideAnalysisPending, sectionName } from '../utils/multitracks'
 import { useQuery } from '@tanstack/react-query'
 import { useStemStore } from '../store/stemStore'
 import type { StemState } from '../store/stemStore'
@@ -2204,6 +2204,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return Array.isArray(markers) ? markers : []
   }, [practiceSong, structureMarkersBySongId])
 
+  // Sección que está sonando, para resaltarla mientras se ensaya.
+  const playingSectionIndex = useMemo(
+    () => currentSectionIndex(activeSectionMarkers.map((marker) => marker.seconds), mixerPosition),
+    [activeSectionMarkers, mixerPosition]
+  )
+
   const activeAnalysisStatus = useMemo(() => {
     if (!practiceSong) return null
     return analysisStatusBySongId[practiceSong.songId] ?? null
@@ -3270,19 +3276,26 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             <div className="music-stems-mixer__player">
               {activeSectionMarkers.length > 0 ? (
                 <div className="music-structure-markers" aria-label="Partes de la canción">
-                  {activeSectionMarkers.map((marker, index) => (
-                    <button
-                      key={`${practiceSong?.songId ?? 'song'}-section-${index}-${marker.time}`}
-                      className="music-structure-marker"
-                      type="button"
-                      onClick={() => handleSectionMarkerSeek(marker.seconds)}
-                      disabled={currentSongStems.length === 0}
-                      title={`${marker.section} · ${marker.time}`}
-                      aria-label={`Ir a ${marker.section} en ${marker.time}`}
-                    >
-                      {marker.label}
-                    </button>
-                  ))}
+                  {activeSectionMarkers.map((marker, index) => {
+                    const name = sectionName(marker.section)
+                    const startsAt = formatSectionTime(marker.seconds)
+                    const isCurrent = index === playingSectionIndex
+                    return (
+                      <button
+                        key={`${practiceSong?.songId ?? 'song'}-section-${index}-${marker.time}`}
+                        className={`music-structure-marker${isCurrent ? ' is-current' : ''}`}
+                        type="button"
+                        onClick={() => handleSectionMarkerSeek(marker.seconds)}
+                        disabled={currentSongStems.length === 0}
+                        title={`${name} · empieza en ${startsAt}`}
+                        aria-label={`Ir a ${name} (${startsAt})`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                      >
+                        <span className="music-structure-marker__name">{name}</span>
+                        <span className="music-structure-marker__time">{startsAt}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               ) : null}
               {currentSongStems.length > 0 && activeSectionMarkers.length === 0 && describeGuideAnalysis(activeAnalysisStatus) ? (
