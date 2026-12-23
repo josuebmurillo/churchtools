@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import uuid
 import wave
 import zipfile
@@ -12,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Column, DateTime, Integer, String, Text
 from sqlalchemy.orm import declarative_base
@@ -24,6 +25,7 @@ from .audio_extractor import extract_guide_master_wav
 from .guide_analyzer import analyze_guide_audio
 from .guide_detector import detect_guide_audio_file, filter_stem_audio_files
 from .structure_exporter import export_structure_json
+from .whisper_transcriber import transcription_available
 from .zip_handler import extract_zip_archive, list_audio_files_in_directory
 
 router = APIRouter()
@@ -31,7 +33,8 @@ router = APIRouter()
 STORAGE_DIR = os.getenv("MULTITRACKS_STORAGE_DIR", "/data/multitracks")
 FFMPEG_BIN = os.getenv("MULTITRACKS_FFMPEG_BIN", "ffmpeg")
 WAVEFORM_BINS_DEFAULT = int(os.getenv("MULTITRACKS_WAVEFORM_BINS", "180"))
-WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "tiny")
+# "base" reconoce bien las indicaciones habladas de la guía ("Verso", "Coro"...); "tiny" se equivoca más.
+WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "base")
 STRUCTURE_RETRY_ATTEMPTS = int(os.getenv("MULTITRACKS_STRUCTURE_RETRY_ATTEMPTS", "4"))
 STRUCTURE_RETRY_SLEEP_SECONDS = float(os.getenv("MULTITRACKS_STRUCTURE_RETRY_SLEEP_SECONDS", "4"))
 ANALYSIS_PASS_1_SECONDS = int(os.getenv("MULTITRACKS_ANALYSIS_PASS_1_SECONDS", "180"))
@@ -150,38 +153,45 @@ def build_mix_url(song_id: int) -> str:
     return sign_path(f"/api/multitracks/songs/{song_id}/mix/file")
 
 
+# Nombres en español para las pistas más comunes. Va de lo más específico a lo más general
+# ("synth bass" antes que "bass") y se compara por palabras completas ("eg" no calza en "pegar").
+STEM_NAME_PATTERNS: list[tuple[str, str]] = [
+    (r"synth bass|bajo synth", "Bajo synth"),
+    (r"bass|bajo", "Bajo"),
+    (r"electric guitar|guitarra electrica|eg|egtr", "Guitarra eléctrica"),
+    (r"acoustic guitar|guitarra acustica|ag|agtr", "Guitarra acústica"),
+    (r"guitar|guitarra|gtr", "Guitarra"),
+    (r"electric piano|piano electrico|ep|rhodes|wurli", "Piano eléctrico"),
+    (r"piano", "Piano"),
+    (r"keys|keyboard|keyboards|teclado|teclados", "Teclado"),
+    (r"pads?|pad synth", "Pad"),
+    (r"synth|synths|sintetizador", "Sintetizador"),
+    (r"strings|cuerdas", "Cuerdas"),
+    (r"drums|drum|bateria", "Batería"),
+    (r"percussion|perc|percusion", "Percusión"),
+    (r"click|metronome|metronomo", "Click"),
+    (r"cues?", "Cues"),
+    (r"bgv|bgvs|vox|vocals|voces|coros", "Voces"),
+    (r"loops?", "Loop"),
+]
+
+
 def normalize_stem_name(filename: str) -> str:
     base_name = Path(filename).stem
     clean = re.sub(r"[_\-.]+", " ", base_name).strip()
-    lower = clean.lower()
+    plain = "".join(
+        char for char in unicodedata.normalize("NFKD", clean.lower()) if not unicodedata.combining(char)
+    )
+    words = re.sub(r"\(.*?\)", " ", plain)  # "Drums (Live)" → "drums"
 
-    known = {
-        "teclado": "Teclado",
-        "keys": "Teclado",
-        "keyboard": "Teclado",
-        "guitarra": "Guitarra",
-        "guitar": "Guitarra",
-        "bajo": "Bajo",
-        "bass": "Bajo",
-        "synth bass": "Synth Bass",
-        "drums": "Drums",
-        "bateria": "Drums",
-        "batería": "Drums",
-        "click": "Click",
-        "cues": "CUES",
-        "cue": "CUES",
-        "vox": "Voces",
-        "vocals": "Voces",
-    }
-
-    for key, label in known.items():
-        if key in lower:
-            suffix_match = re.search(r"(\d+)$", clean)
+    for pattern, label in STEM_NAME_PATTERNS:
+        if re.search(rf"\b(?:{pattern})\b", words):
+            suffix_match = re.search(r"(\d+)\s*$", words.strip())
             if suffix_match:
                 return f"{label} {suffix_match.group(1)}"
             return label
 
-    return clean.title() if clean else "Stem"
+    return clean.title() if clean else "Pista"
 
 
 def run_ffmpeg_command(args: list[str], detail: str) -> None:
@@ -222,20 +232,33 @@ def to_master_wav(source_path: Path, target_path: Path) -> None:
     )
 
 
-def to_stream_mp3(source_wav_path: Path, target_mp3_path: Path) -> None:
+# Calidad del audio que se descarga para ensayar (el WAV original no se toca).
+# Instrumentos: estéreo a 160 kbps, la mitad que antes (320) y sin diferencia audible en un ensayo.
+# Click, cues y guía solo llevan golpes o voz hablada: mono a 96 kbps.
+STREAM_BITRATE_MUSIC = os.getenv("MULTITRACK_STREAM_BITRATE", "160k")
+STREAM_BITRATE_SPOKEN = os.getenv("MULTITRACK_STREAM_BITRATE_SPOKEN", "96k")
+SPOKEN_STEM_NAMES = {"click", "cues", "guía", "guia"}
+
+
+def is_spoken_stem(stem_name: str | None) -> bool:
+    first_word = (stem_name or "").strip().lower().split(" ")[0] if stem_name else ""
+    return first_word in SPOKEN_STEM_NAMES
+
+
+def to_stream_mp3(source_wav_path: Path, target_mp3_path: Path, *, spoken: bool = False) -> None:
     run_ffmpeg_command(
         [
             "-y",
             "-i",
             str(source_wav_path),
             "-ar",
-            "48000",
+            "44100",
             "-ac",
-            "2",
+            "1" if spoken else "2",
             "-c:a",
             "libmp3lame",
             "-b:a",
-            "320k",
+            STREAM_BITRATE_SPOKEN if spoken else STREAM_BITRATE_MUSIC,
             str(target_mp3_path),
         ],
         "No se pudo generar MP3 de streaming",
@@ -543,6 +566,11 @@ def generate_and_store_song_mix(song_id: int) -> None:
             mix_stream.unlink()
 
 
+def guide_analysis_available() -> bool:
+    """La detección de secciones necesita un motor de transcripción (requirements-ml.txt)."""
+    return transcription_available()
+
+
 def run_priority_structure_analysis(song_id: int, guide_filename: str) -> None:
     guide_master = get_song_guide_master_path(song_id)
     if not guide_master.exists():
@@ -670,6 +698,52 @@ def parse_range_header(range_header: str, file_size: int) -> tuple[int, int] | N
     if end < start:
         return None
     return start, end
+
+
+# El navegador puede guardar el audio de ensayo: al volver a abrir la canción no lo descarga de nuevo.
+# Es privado (solo ese navegador) y el ETag cambia si la pista se reemplaza o se reconvierte.
+AUDIO_CACHE_SECONDS = int(os.getenv("MULTITRACK_AUDIO_CACHE_SECONDS", str(6 * 60 * 60)))
+
+
+def audio_file_response(path: Path, media_type: str, filename: str, request: Request):
+    stat = path.stat()
+    file_size = stat.st_size
+    etag = f'"{stat.st_mtime_ns:x}-{file_size:x}"'
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Disposition": f'inline; filename="{filename}"',
+        "Cache-Control": f"private, max-age={AUDIO_CACHE_SECONDS}",
+        "ETag": etag,
+    }
+
+    if_none_match = request.headers.get("if-none-match")
+    if if_none_match and etag in [tag.strip() for tag in if_none_match.split(",")]:
+        return Response(status_code=304, headers=base_headers)
+
+    range_header = request.headers.get("range")
+    if range_header:
+        parsed_range = parse_range_header(range_header, file_size)
+        if not parsed_range:
+            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
+
+        start, end = parsed_range
+        headers = {
+            **base_headers,
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Content-Length": str(end - start + 1),
+        }
+        return StreamingResponse(
+            iter_file_range(path, start, end),
+            status_code=206,
+            media_type=media_type,
+            headers=headers,
+        )
+
+    return FileResponse(
+        path=str(path),
+        media_type=media_type,
+        headers={**base_headers, "Content-Length": str(file_size)},
+    )
 
 
 def remove_song_stems(song_id: int) -> None:
@@ -843,15 +917,25 @@ def upload_multitracks(
                 extract_guide_master_wav(guide_audio_file, guide_master, ffmpeg_bin=FFMPEG_BIN)
                 guide_filename = guide_audio_file.name
                 try:
-                    to_stream_mp3(guide_master, guide_stream)
+                    to_stream_mp3(guide_master, guide_stream, spoken=True)
                 except HTTPException:
                     if guide_stream.exists():
                         guide_stream.unlink()
             except Exception as exc:
                 logger.warning("No se pudo analizar audio guía para song_id=%s: %s", song_id, exc)
 
-        if guide_filename:
+        analyze_guide = bool(guide_filename) and guide_analysis_available()
+        if analyze_guide:
             write_analysis_status(song_id, status="queued", sections_found=0, attempts=0, detail="En cola")
+        elif guide_filename:
+            # Sin el paquete de análisis (requirements-ml.txt) no se intenta; antes quedaba en "failed".
+            write_analysis_status(
+                song_id,
+                status="unavailable",
+                sections_found=0,
+                attempts=0,
+                detail="La detección automática de secciones no está instalada en este servidor",
+            )
         else:
             write_analysis_status(
                 song_id,
@@ -875,7 +959,9 @@ def upload_multitracks(
                 to_master_wav(source, master_path)
 
                 try:
-                    to_stream_mp3(master_path, stream_path)
+                    to_stream_mp3(
+                        master_path, stream_path, spoken=is_spoken_stem(normalize_stem_name(safe_name))
+                    )
                 except HTTPException:
                     if stream_path.exists():
                         stream_path.unlink()
@@ -895,11 +981,11 @@ def upload_multitracks(
             for item in created:
                 db.refresh(item)
 
-        if guide_filename:
-            run_priority_structure_analysis(song_id, guide_filename)
-
         public_items = [stem_to_public(item) for item in created]
         background_tasks.add_task(run_post_upload_tasks, song_id)
+        # El análisis tarda minutos: corre después de responder, para que las pistas se puedan usar ya.
+        if analyze_guide and guide_filename:
+            background_tasks.add_task(run_priority_structure_analysis, song_id, guide_filename)
         return MultitrackUploadResponse(
             song_id=song_id,
             total_stems=len(public_items),
@@ -919,52 +1005,11 @@ def stream_stem(stem_id: int, request: Request):
         if not file_path.exists():
             raise HTTPException(status_code=404, detail="No se encontró el archivo de la pista.")
 
-        selected_path = file_path
-        selected_media_type = item.content_type or "audio/wav"
-        selected_filename = item.filename
-
+        # Se entrega el MP3 liviano si existe; el WAV original solo si no se pudo convertir.
         stream_path = get_stream_path_from_master(file_path)
         if stream_path.exists():
-            selected_path = stream_path
-            selected_media_type = "audio/mpeg"
-            selected_filename = f"{Path(item.filename).stem}.mp3"
-
-        file_size = selected_path.stat().st_size
-        range_header = request.headers.get("range")
-
-        base_headers = {
-            "Accept-Ranges": "bytes",
-            "Content-Disposition": f'inline; filename="{selected_filename}"',
-        }
-
-        if range_header:
-            parsed_range = parse_range_header(range_header, file_size)
-            if not parsed_range:
-                raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-            start, end = parsed_range
-            content_length = end - start + 1
-            headers = {
-                **base_headers,
-                "Content-Range": f"bytes {start}-{end}/{file_size}",
-                "Content-Length": str(content_length),
-            }
-            return StreamingResponse(
-                iter_file_range(selected_path, start, end),
-                status_code=206,
-                media_type=selected_media_type,
-                headers=headers,
-            )
-
-        headers = {
-            **base_headers,
-            "Content-Length": str(file_size),
-        }
-        return FileResponse(
-            path=str(selected_path),
-            media_type=selected_media_type,
-            headers=headers,
-        )
+            return audio_file_response(stream_path, "audio/mpeg", f"{Path(item.filename).stem}.mp3", request)
+        return audio_file_response(file_path, item.content_type or "audio/wav", item.filename, request)
 
 
 @router.get("/songs/{song_id}/guide/file")
@@ -972,44 +1017,8 @@ def stream_song_guide(song_id: int, request: Request):
     selected = get_song_guide_selected_path(song_id)
     if not selected:
         raise HTTPException(status_code=404, detail="No se encontró la pista guía.")
-
     selected_path, selected_media_type, selected_filename = selected
-    file_size = selected_path.stat().st_size
-    range_header = request.headers.get("range")
-
-    base_headers = {
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": f'inline; filename="{selected_filename}"',
-    }
-
-    if range_header:
-        parsed_range = parse_range_header(range_header, file_size)
-        if not parsed_range:
-            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-        start, end = parsed_range
-        content_length = end - start + 1
-        headers = {
-            **base_headers,
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(content_length),
-        }
-        return StreamingResponse(
-            iter_file_range(selected_path, start, end),
-            status_code=206,
-            media_type=selected_media_type,
-            headers=headers,
-        )
-
-    headers = {
-        **base_headers,
-        "Content-Length": str(file_size),
-    }
-    return FileResponse(
-        path=str(selected_path),
-        media_type=selected_media_type,
-        headers=headers,
-    )
+    return audio_file_response(selected_path, selected_media_type, selected_filename, request)
 
 
 @router.get("/songs/{song_id}/mix/file")
@@ -1017,44 +1026,8 @@ def stream_song_mix(song_id: int, request: Request):
     selected = get_song_mix_selected_path(song_id)
     if not selected:
         raise HTTPException(status_code=404, detail="No se encontró el archivo de la mezcla.")
-
     selected_path, selected_media_type, selected_filename = selected
-    file_size = selected_path.stat().st_size
-    range_header = request.headers.get("range")
-
-    base_headers = {
-        "Accept-Ranges": "bytes",
-        "Content-Disposition": f'inline; filename="{selected_filename}"',
-    }
-
-    if range_header:
-        parsed_range = parse_range_header(range_header, file_size)
-        if not parsed_range:
-            raise HTTPException(status_code=416, detail="Rango de bytes no válido.")
-
-        start, end = parsed_range
-        content_length = end - start + 1
-        headers = {
-            **base_headers,
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(content_length),
-        }
-        return StreamingResponse(
-            iter_file_range(selected_path, start, end),
-            status_code=206,
-            media_type=selected_media_type,
-            headers=headers,
-        )
-
-    headers = {
-        **base_headers,
-        "Content-Length": str(file_size),
-    }
-    return FileResponse(
-        path=str(selected_path),
-        media_type=selected_media_type,
-        headers=headers,
-    )
+    return audio_file_response(selected_path, selected_media_type, selected_filename, request)
 
 
 @router.delete("/songs/{song_id}/stems")

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { getPlatform, isMobile } from '../utils/platform'
+import { currentSectionIndex, describeGuideAnalysis, formatSectionTime, isGuideAnalysisPending, sectionName } from '../utils/multitracks'
 import { useQuery } from '@tanstack/react-query'
 import { useStemStore } from '../store/stemStore'
 import type { StemState } from '../store/stemStore'
@@ -89,7 +90,8 @@ const STEM_END_TOLERANCE_SECONDS = 0.08
 const WAVEFORM_BINS = 180
 const GUIDE_FETCH_RETRIES = 12
 const FETCH_RETRY_DELAY_MS = 5000
-const STRUCTURE_PROGRESS_POLL_ATTEMPTS = 6
+// El análisis puede tardar varios minutos: se pregunta cada 5 s hasta 10 minutos.
+const ANALYSIS_STATUS_POLL_ATTEMPTS = 120
 const MULTITRACK_DELETE_TIMEOUT_MS = 45_000
 const GUIDE_SYNTHETIC_STEM_OFFSET = 100_000
 
@@ -156,7 +158,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     [key: string]: unknown;
   };
 
-  const { data: multitrackStems = [] } = useQuery<MultitrackStem[]>({
+  const { data: multitrackStems = [], refetch: refetchMultitrackStems } = useQuery<MultitrackStem[]>({
     queryKey: ['multitrackStems'],
     queryFn: () => fetchJson(buildUrl('multitracks', '/stems')),
     staleTime: 1000 * 60,
@@ -1062,7 +1064,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     const guideStem: ApiMultitrackStem = {
       id: -(practiceSong.songId + GUIDE_SYNTHETIC_STEM_OFFSET),
       song_id: practiceSong.songId,
-      stem_name: 'Guia',
+      stem_name: 'Guía',
       filename: guide.filename,
       format: guideFormat,
       content_type: guide.content_type,
@@ -1082,11 +1084,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     [stemMixerConfig]
   )
 
-  const loadedCurrentStemsCount = useMemo(
-    () => currentSongStems.filter((stem) => stemLoadStatusById?.[Number(stem.id)] !== 'error').length,
-    [currentSongStems, stemLoadStatusById]
-  )
-
   const erroredCurrentStemsCount = useMemo(
     () => currentSongStems.filter((stem) => stemLoadStatusById?.[Number(stem.id)] === 'error').length,
     [currentSongStems, stemLoadStatusById]
@@ -1099,14 +1096,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }).length,
     [currentSongStems, stemBufferedSecondsById, autoBufferTargetSeconds]
   )
-
-  const minBufferedCurrentSeconds = useMemo(() => {
-    if (currentSongStems.length === 0) return 0
-    return currentSongStems.reduce((minimum, stem) => {
-      const current = stemBufferedSecondsById?.[Number(stem.id)] ?? 0
-      return Math.min(minimum, current)
-    }, Number.POSITIVE_INFINITY)
-  }, [currentSongStems, stemBufferedSecondsById])
 
   const allCurrentStemsReady = currentSongStems.length > 0 && bufferedReadyCount === currentSongStems.length
   const minimumReadyToStart = currentSongStems.length > 0
@@ -1191,36 +1180,28 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }
   }, [practiceSong?.songId, currentSongStems, waveformBySongId, emptyWaveformBars, stemsBySongId])
 
+  // Las secciones solo existen si el análisis terminó bien (o si la canción no tiene estado: subidas antiguas).
+  const practiceAnalysisStatus = practiceSong ? analysisStatusBySongId[practiceSong.songId] : undefined
+  const practiceAnalysisKey = practiceAnalysisStatus === undefined
+    ? 'loading'
+    : practiceAnalysisStatus === null ? 'none' : practiceAnalysisStatus.status
+
   useEffect(() => {
     const songId = practiceSong?.songId
     if (!songId) return
     // Evitar fetch si la canción no tiene stems (nunca se subió ZIP)
     if (!((stemsBySongId.get(songId)?.length ?? 0) > 0)) return
+    if (practiceAnalysisKey !== 'done' && practiceAnalysisKey !== 'none') return
 
     let cancelled = false
-    let retries = 0
-    let retryTimeoutId: number | null = null
-
-    const scheduleRetry = () => {
-      if (cancelled) return
-      if (retries >= STRUCTURE_PROGRESS_POLL_ATTEMPTS) {
-        // No mostrar pop-up, solo dejar de intentar
-        return
-      }
-      retryTimeoutId = window.setTimeout(() => {
-        void loadStructureMarkers()
-      }, FETCH_RETRY_DELAY_MS)
-    }
 
     const loadStructureMarkers = async () => {
-      retries += 1
       try {
         const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/structure`))
         if (response.status === 404) {
           if (!cancelled) {
             setStructureMarkersBySongId((previous) => ({ ...previous, [songId]: null }))
           }
-          scheduleRetry()
           return
         }
 
@@ -1244,11 +1225,9 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
         if (cancelled) return
         setStructureMarkersBySongId((previous) => ({ ...previous, [songId]: markers }))
-        scheduleRetry()
       } catch {
         if (cancelled) return
         setStructureMarkersBySongId((previous) => ({ ...previous, [songId]: null }))
-        scheduleRetry()
       }
     }
 
@@ -1256,14 +1235,16 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     return () => {
       cancelled = true
-      if (retryTimeoutId !== null) {
-        window.clearTimeout(retryTimeoutId)
-      }
     }
-  }, [practiceSong?.songId, stemsBySongId])
+  }, [practiceSong?.songId, stemsBySongId, practiceAnalysisKey])
+
+  // El análisis de secciones sigue después de la subida: se pregunta hasta que termina.
+  const uploadingAnalysisPending = uploadingSongId !== null
+    && isGuideAnalysisPending(analysisStatusBySongId[uploadingSongId])
+  const shouldPollAnalysis = uploadingMultitrackZip || uploadingAnalysisPending
 
   useEffect(() => {
-    if (!uploadingSongId || !uploadingMultitrackZip) return
+    if (!uploadingSongId || !shouldPollAnalysis) return
 
     let cancelled = false
     let timeoutId: number | null = null
@@ -1281,7 +1262,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       } catch {
         if (cancelled) return
       } finally {
-        if (!cancelled && uploadingMultitrackZip) {
+        if (!cancelled) {
           timeoutId = window.setTimeout(() => {
             void pollStatus()
           }, 2500)
@@ -1297,7 +1278,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         window.clearTimeout(timeoutId)
       }
     }
-  }, [uploadingSongId, uploadingMultitrackZip])
+  }, [uploadingSongId, shouldPollAnalysis])
 
   useEffect(() => {
     if (!showSongEditor) return
@@ -1404,7 +1385,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     const schedule = () => {
       if (cancelled) return
-      if (polls >= STRUCTURE_PROGRESS_POLL_ATTEMPTS) return
+      if (polls >= ANALYSIS_STATUS_POLL_ATTEMPTS) return
       timeoutId = window.setTimeout(() => {
         void loadStatus()
       }, FETCH_RETRY_DELAY_MS)
@@ -1415,10 +1396,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       try {
         const response = await authFetch(buildUrl('multitracks', `/songs/${songId}/analysis-status`))
         if (response.status === 404) {
+          // Sin estado guardado (subidas antiguas): no hay nada que esperar.
           if (!cancelled) {
             setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: null }))
           }
-          schedule()
           return
         }
         if (!response.ok) {
@@ -1429,7 +1410,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         if (cancelled) return
         setAnalysisStatusBySongId((previous) => ({ ...previous, [songId]: payload }))
 
-        if (payload.status !== 'done' && payload.status !== 'failed' && payload.status !== 'not_applicable') {
+        // Solo se vuelve a preguntar mientras el análisis está en cola o en curso.
+        if (isGuideAnalysisPending(payload)) {
           schedule()
         }
       } catch {
@@ -2222,6 +2204,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     return Array.isArray(markers) ? markers : []
   }, [practiceSong, structureMarkersBySongId])
 
+  // Sección que está sonando, para resaltarla mientras se ensaya.
+  const playingSectionIndex = useMemo(
+    () => currentSectionIndex(activeSectionMarkers.map((marker) => marker.seconds), mixerPosition),
+    [activeSectionMarkers, mixerPosition]
+  )
+
   const activeAnalysisStatus = useMemo(() => {
     if (!practiceSong) return null
     return analysisStatusBySongId[practiceSong.songId] ?? null
@@ -2252,24 +2240,15 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     if (!multitrackZipFile && !uploadingMultitrackZip && !editorAnalysisStatus) return ''
     if (!editorAnalysisStatus) {
       return uploadingMultitrackZip
-        ? 'Subiendo ZIP y preparando analisis...'
+        ? 'Subiendo el ZIP y preparando las pistas…'
         : 'ZIP listo para procesar.'
     }
 
-    if (editorAnalysisStatus.status === 'done') {
-      return `Analisis completado (${editorAnalysisStatus.sections_found} secciones)`
-    }
-    if (editorAnalysisStatus.status === 'failed') {
-      return editorAnalysisStatus.detail || 'El analisis no encontro secciones.'
-    }
-    if (editorAnalysisStatus.status === 'running') {
-      return editorAnalysisStatus.detail || 'Analizando guia...'
-    }
-    if (editorAnalysisStatus.status === 'queued') {
-      return 'En cola para analisis...'
+    if (uploadingMultitrackZip) {
+      return 'Subiendo el ZIP y preparando las pistas…'
     }
 
-    return editorAnalysisStatus.detail || 'Procesando multipistas...'
+    return describeGuideAnalysis(editorAnalysisStatus) ?? 'Procesando multipistas…'
   }, [multitrackZipFile, uploadingMultitrackZip, editorAnalysisStatus])
 
   const editorUploadStatusLabel = useMemo(() => {
@@ -2278,8 +2257,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     if (status === 'queued') return 'En cola'
     if (status === 'running') return 'Analizando'
     if (status === 'done') return 'Completado'
-    if (status === 'failed') return 'Error'
-    return status
+    if (status === 'failed') return 'Sin secciones'
+    if (status === 'unavailable') return 'Pistas listas'
+    if (status === 'not_applicable') return 'Pistas listas'
+    return 'Procesando'
   }, [editorAnalysisStatus])
 
   const editorUploadEtaMessage = useMemo(() => {
@@ -2433,7 +2414,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       } catch {
         // No-op: polling effect keeps trying while upload is active.
       }
-      // multitrackStems.refresh() eliminado: react-query actualiza automáticamente o usa refetch si es necesario
+      void refetchMultitrackStems()
       setStructureMarkersBySongId((previous) => {
         const next = { ...previous }
         delete next[songId]
@@ -2612,7 +2593,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
       songs.refresh()
       repertoireSongs.refresh()
-      // multitrackStems.refresh() eliminado: react-query actualiza automáticamente o usa refetch si es necesario
+      void refetchMultitrackStems()
       const removed = response.removed_from_repertoires ?? 0
       if (removed > 0) {
         setActionStatus(`Canción eliminada y removida de ${removed} setlist(s)`) 
@@ -2673,7 +2654,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         setMixerDuration(0)
       }
 
-      // multitrackStems.refresh() eliminado: react-query actualiza automáticamente o usa refetch si es necesario
+      void refetchMultitrackStems()
       setAnalysisStatusBySongId((previous) => {
         const next = { ...previous }
         delete next[songId]
@@ -3194,11 +3175,13 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             {currentSongStems.length > 0 ? (
               <div className="music-stems-mixer__progress">
                 <small>
-                  Carga: {loadedCurrentStemsCount}/{currentSongStems.length} detectadas ·
-                  Buffer mínimo: {formatMixerTime(minBufferedCurrentSeconds)} / {formatMixerTime(autoBufferTargetSeconds)}
-                  {erroredCurrentStemsCount > 0 ? ` · ${erroredCurrentStemsCount} con error` : ''}
+                  {allCurrentStemsReady
+                    ? 'Pistas listas para ensayar.'
+                    : `Preparando pistas: ${bufferedReadyCount} de ${currentSongStems.length} listas…`}
+                  {erroredCurrentStemsCount > 0
+                    ? ` ${erroredCurrentStemsCount} ${erroredCurrentStemsCount === 1 ? 'pista no se pudo cargar' : 'pistas no se pudieron cargar'}; puedes ensayar con el resto.`
+                    : ''}
                 </small>
-                <small>Prebuffer automático activo ({formatMixerTime(autoBufferTargetSeconds)} objetivo).</small>
                 <div className="music-stems-load-list">
                   {currentSongStems.map((stem) => {
                     const status = stemLoadStatusById[stem.id] ?? 'pending'
@@ -3293,26 +3276,30 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             <div className="music-stems-mixer__player">
               {activeSectionMarkers.length > 0 ? (
                 <div className="music-structure-markers" aria-label="Partes de la canción">
-                  {activeSectionMarkers.map((marker, index) => (
-                    <button
-                      key={`${practiceSong?.songId ?? 'song'}-section-${index}-${marker.time}`}
-                      className="music-structure-marker"
-                      type="button"
-                      onClick={() => handleSectionMarkerSeek(marker.seconds)}
-                      disabled={currentSongStems.length === 0}
-                      title={`${marker.section} · ${marker.time}`}
-                      aria-label={`Ir a ${marker.section} en ${marker.time}`}
-                    >
-                      {marker.label}
-                    </button>
-                  ))}
+                  {activeSectionMarkers.map((marker, index) => {
+                    const name = sectionName(marker.section)
+                    const startsAt = formatSectionTime(marker.seconds)
+                    const isCurrent = index === playingSectionIndex
+                    return (
+                      <button
+                        key={`${practiceSong?.songId ?? 'song'}-section-${index}-${marker.time}`}
+                        className={`music-structure-marker${isCurrent ? ' is-current' : ''}`}
+                        type="button"
+                        onClick={() => handleSectionMarkerSeek(marker.seconds)}
+                        disabled={currentSongStems.length === 0}
+                        title={`${name} · empieza en ${startsAt}`}
+                        aria-label={`Ir a ${name} (${startsAt})`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                      >
+                        <span className="music-structure-marker__name">{name}</span>
+                        <span className="music-structure-marker__time">{startsAt}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               ) : null}
-              {activeAnalysisStatus && activeSectionMarkers.length === 0 ? (
-                <small>
-                  Analisis guia: {activeAnalysisStatus.status}
-                  {activeAnalysisStatus.sections_found > 0 ? ` (${activeAnalysisStatus.sections_found} secciones)` : ''}
-                </small>
+              {currentSongStems.length > 0 && activeSectionMarkers.length === 0 && describeGuideAnalysis(activeAnalysisStatus) ? (
+                <small className="muted">{describeGuideAnalysis(activeAnalysisStatus)}</small>
               ) : null}
               <div className="music-stems-mixer__timeline">
                 <button

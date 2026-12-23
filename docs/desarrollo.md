@@ -51,7 +51,7 @@ docker compose up -d --build
 docker compose logs -f backend
 ```
 
-Para incluir Whisper en el backend: `WITH_ML=true` en `.env` y reconstruir. La imagen crece varios GB.
+La detección automática de secciones (faster-whisper, modelo `base`) viene activada y agrega unos 0,5 GB a la imagen del backend. Para quitarla: `WITH_SECTION_ANALYSIS=false` en `.env` y reconstruir. `WHISPER_MODEL` elige el modelo (`tiny`, `base` o `small`); se descarga al construir la imagen.
 
 ### Puertos y HTTPS
 
@@ -114,6 +114,21 @@ docker run --rm --network churchtools_default -e CHURCH_PASSWORD -v "$PWD/script
 ## Biblioteca de canciones: estado y etiquetas
 
 Cada canción tiene **un estado** (`activa`, `en_implementacion`, `legado`, `archivada`, `en_pausa`, o ninguno) y **varias etiquetas** (`navidad`, `resurreccion`, `follow_me`). `GET /api/music/songs` acepta `?status=` y `?tag=`. Las columnas nuevas de `songs` se agregan solas al arrancar (`ensure_song_columns`). En el frontend, las etiquetas y textos están en `frontend/src/utils/songStatus.ts`.
+
+## Multipistas: audio de ensayo
+
+Al subir un ZIP se guarda el WAV original y, para ensayar, un MP3 liviano por pista: estéreo a 160 kbps para instrumentos y mono a 96 kbps para click, cues y guía. Una canción de 4 minutos con 9 pistas pesa unos 40 MB (antes unos 90 MB).
+
+- Las URL firmadas del audio se mantienen iguales por tramos de 6 horas y el backend responde con `Cache-Control: private` y `ETag`: al volver a abrir una canción, el navegador reutiliza lo que ya descargó.
+- La calidad se cambia con `MULTITRACK_STREAM_BITRATE` y `MULTITRACK_STREAM_BITRATE_SPOKEN`.
+- Para reconvertir las multipistas ya subidas (el WAV original no se toca):
+
+```bash
+docker compose exec backend python -m app.modules.multitracks.reencode            # todas
+docker compose exec backend python -m app.modules.multitracks.reencode --song 105 # una canción
+```
+
+- La detección de secciones transcribe la pista guía (unos 2-6 s por canción) y busca las indicaciones habladas ("Intro", "Verso", "Coro"...). Si la imagen se construyó sin ella, la guía queda como "no disponible" y se ensaya con la barra de tiempo. Para volver a analizar una canción ya subida: `docker compose exec backend python -m app.modules.multitracks.reanalyze --song 105`.
 
 ## Pruebas
 

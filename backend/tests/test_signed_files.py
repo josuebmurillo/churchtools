@@ -105,3 +105,59 @@ def test_pdf_link_is_stored_without_signature_even_if_absolute():
     external = "https://example.com/pdfs/pdfs/3/file"
     assert canonical_pdf_path(external) is None
     assert strip_pdf_signature(external) == external
+
+
+def test_signed_url_is_stable_within_a_window(monkeypatch):
+    """La misma pista da la misma URL por unas horas: el navegador reutiliza lo descargado."""
+    from app.core import signed_urls
+
+    base = 1_800_000_000
+    monkeypatch.setattr(signed_urls.time, "time", lambda: base)
+    first = sign_path("/api/multitracks/stems/1/file")
+    monkeypatch.setattr(signed_urls.time, "time", lambda: base + 60)
+    assert sign_path("/api/multitracks/stems/1/file") == first
+
+    expires = int(first.split("exp=")[1].split("&")[0])
+    # Vale al menos lo pedido (12 h) y como mucho un tramo más (6 h).
+    assert base + signed_urls.DEFAULT_TTL_SECONDS <= expires
+    assert expires <= base + signed_urls.DEFAULT_TTL_SECONDS + signed_urls.EXPIRY_BUCKET_SECONDS
+
+
+def test_audio_files_can_be_cached_and_revalidated(client, tmp_path):
+    from app.modules.multitracks.router import SessionLocal as StemSession
+    from app.modules.multitracks.router import StemModel
+
+    master = tmp_path / "pista.wav"
+    master.write_bytes(b"RIFF" + b"\0" * 64)
+    stream = tmp_path / "pista.stream.mp3"
+    stream.write_bytes(b"ID3" + b"\1" * 2000)
+    with StemSession() as db:
+        stem = StemModel(
+            song_id=1,
+            stem_name="Bajo",
+            filename="Bass.wav",
+            format="wav",
+            content_type="audio/wav",
+            storage_path=str(master),
+        )
+        db.add(stem)
+        db.commit()
+        stem_id = stem.id
+
+    url = sign_path(f"/api/multitracks/stems/{stem_id}/file")
+    full = client.get(url)
+    assert full.status_code == 200
+    assert full.headers["content-type"] == "audio/mpeg"  # se entrega el MP3 liviano, no el WAV
+    assert full.headers["cache-control"].startswith("private, max-age=")
+    etag = full.headers["etag"]
+
+    partial = client.get(url, headers={"Range": "bytes=0-99"})
+    assert partial.status_code == 206
+    assert partial.headers["etag"] == etag
+    assert len(partial.content) == 100
+
+    assert client.get(url, headers={"If-None-Match": etag}).status_code == 304
+
+    # Si la pista se reconvierte, cambia el ETag y se vuelve a descargar.
+    stream.write_bytes(b"ID3" + b"\2" * 1500)
+    assert client.get(url, headers={"If-None-Match": etag}).status_code == 200
