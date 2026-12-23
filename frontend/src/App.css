@@ -7077,3 +7077,51 @@ textarea {
   font-size: 0.75rem;
   font-weight: 600;
 }
+
+/* Calendario: el mes ocupa la página; los formularios se abren en una ventana al usarlos */
+.calendar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendar-header--toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calendar-day[role='button'] {
+  cursor: pointer;
+}
+
+.calendar-day[role='button']:hover {
+  outline: 1px solid color-mix(in srgb, var(--accent, #2f855a) 45%, transparent);
+}
+
+.calendar-modal {
+  width: min(960px, 94vw);
+  max-width: 960px;
+}
+
+.calendar-modal__hint {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.calendar-modal__section {
+  display: grid;
+  gap: 12px;
+}
+
+.calendar-modal__section + .calendar-modal__section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.modal.calendar-modal {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

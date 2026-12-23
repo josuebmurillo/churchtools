@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Event, EventAudience, Facility, Ministry, Person, Reservation, Team } from '../types'
 import EventInvitees from './EventInvitees'
+import ModalPortal from './ModalPortal'
 import {
   dateKeyOf,
   findReservationConflict,
@@ -59,9 +60,12 @@ type CalendarPanelProps = {
   facilities: Facility[]
   people: Person[]
   serverPeople: Person[]
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void
+  /** Devuelve true si se guardó (o borró): entonces se cierra la ventana. */
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<boolean>
   onClear: () => void
-  onDelete: () => void
+  onDelete: () => Promise<boolean>
+  /** Último aviso (error o éxito) de guardar; se muestra dentro de la ventana. */
+  statusMessage?: string | null
 }
 
 type TimelineBlock = {
@@ -169,6 +173,7 @@ const CalendarPanel = ({
   onSubmit,
   onClear,
   onDelete,
+  statusMessage,
 }: CalendarPanelProps) => {
   const [timelineTypes, setTimelineTypes] = useState<string[]>(() => {
     try {
@@ -538,6 +543,46 @@ const CalendarPanel = ({
     showCalendarTooltipAt(content, rect.right + 10, rect.top + 10)
   }
 
+  // Los formularios no ocupan la página: se abren en una ventana solo cuando se van a usar.
+  const [editor, setEditor] = useState<'event' | 'types' | null>(null)
+  // El aviso de guardar se muestra solo después de intentar guardar en esta ventana.
+  const [tried, setTried] = useState(false)
+  const closeEditor = () => {
+    setEditor(null)
+    onClear()
+  }
+  const openNewEvent = () => {
+    onClear()
+    setTried(false)
+    setEditor('event')
+  }
+  const openForDay = (dateKey: string) => {
+    onClear()
+    setTried(false)
+    onDayClick(dateKey)
+    setEditor('event')
+  }
+  const handleEditorSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    setTried(true)
+    if (await onSubmit(event)) setEditor(null)
+  }
+  const handleEditorDelete = async () => {
+    if (!window.confirm('¿Eliminar este evento y su reserva de espacio? No se puede deshacer.')) return
+    setTried(true)
+    if (await onDelete()) setEditor(null)
+  }
+  useEffect(() => {
+    if (!editor) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setEditor(null)
+        onClear()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editor, onClear])
+
   const hideCalendarTooltip = () => {
     setCalendarTooltip(null)
   }
@@ -548,7 +593,15 @@ const CalendarPanel = ({
       <div className="calendar-header calendar-header--toolbar">
         <div>
           <h3>Calendario de eventos</h3>
-          <p>Vista mensual estilo Google Calendar.</p>
+          <p>Toca un día para crear un evento en esa fecha, o un evento para verlo y editarlo.</p>
+        </div>
+        <div className="calendar-actions">
+          <button className="primary" type="button" onClick={openNewEvent}>
+            + Nuevo evento
+          </button>
+          <button className="action-button ghost" type="button" onClick={() => setEditor('types')}>
+            Tipos de cronograma
+          </button>
         </div>
         <div className="calendar-toolbar">
           <button className="action-button" type="button" onClick={onPrevMonth}>
@@ -581,9 +634,16 @@ const CalendarPanel = ({
               key={`calendar-day-${dateKey}`}
               className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
               aria-current={isToday ? 'date' : undefined}
-              onClick={() => onDayClick(dateKey)}
+              onClick={() => openForDay(dateKey)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  openForDay(dateKey)
+                }
+              }}
               role="button"
               tabIndex={0}
+              aria-label={`Crear evento el ${day.getDate()}`}
             >
               <div className="calendar-day__header">{day.getDate()}</div>
               <div className="calendar-day__events">
@@ -599,6 +659,8 @@ const CalendarPanel = ({
                     onBlur={hideCalendarTooltip}
                     onClick={(event) => {
                       event.stopPropagation()
+                      setEditor('event')
+                      setTried(false)
                       if (item.eventId) {
                         const selectedEvent = eventsById.get(item.eventId)
                         if (selectedEvent) {
@@ -691,16 +753,28 @@ const CalendarPanel = ({
       ) : null}
     </div>
 
-    <div className="calendar-layout calendar-layout--management">
-      <div className="module-panel calendar-combined-card">
-        <div className="module-summary">
+    {editor === 'event' && (
+      <ModalPortal>
+      <div className="modal-backdrop" onClick={closeEditor}>
+      <div
+        className="modal modal--wide calendar-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="calendar-modal-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="modal-header">
           <div>
-            <h3>Evento y reserva de espacio</h3>
-            <p>Gestiona el evento y la reserva en un solo formulario.</p>
+            <h3 id="calendar-modal-title">{calendarEventForm.id ? 'Editar evento' : 'Nuevo evento'}</h3>
+            <p className="calendar-modal__hint">Si el evento usa un espacio, elígelo abajo y se reserva al guardar.</p>
           </div>
+          <button className="action-button ghost" type="button" onClick={closeEditor} aria-label="Cerrar">
+            ✕
+          </button>
         </div>
-
-        <form className="form calendar-combined-form" onSubmit={onSubmit}>
+        {tried && statusMessage && <div className="notice" role="status">{statusMessage}</div>}
+      <div className="calendar-modal__section">
+        <form className="form calendar-combined-form" onSubmit={handleEditorSubmit}>
           <div className="module-subsection">
             <h4>Evento</h4>
             <label className="field">
@@ -983,9 +1057,8 @@ const CalendarPanel = ({
                     facility_id: event.target.value,
                   })
                 }
-                required
               >
-                <option value="">Selecciona un espacio</option>
+                <option value="">Sin reserva de espacio</option>
                 {facilities.map((facility) => (
                   <option key={`facility-${facility.id}`} value={facility.id}>
                     {facility.name}
@@ -993,99 +1066,104 @@ const CalendarPanel = ({
                 ))}
               </select>
             </label>
-            {/* La fecha es la del evento y el horario sale del cronograma: no se vuelve a pedir. */}
-            <p className="field-hint">
-              {calendarEventForm.date
-                ? `Fecha: ${formatShortDate(calendarEventForm.date)} (la del evento)`
-                : 'Fecha: elige la fecha del evento arriba'}
-              {timelineSpan && !reservationStartTime && !reservationEndTime
-                ? ` · Horario del cronograma: ${timelineSpan.start} – ${timelineSpan.end}`
-                : ''}
-            </p>
-            <details className="reservation-time-override" open={Boolean(reservationStartTime || reservationEndTime) || !timelineSpan}>
-              <summary>
-                {timelineSpan ? 'Usar otro horario para el espacio' : 'Horario del espacio'}
-              </summary>
-              <label className="field">
-                Inicio
-                <input
-                  className="input"
-                  type="time"
-                  value={reservationStartTime}
-                  onChange={(event) => setReservationStartTime(event.target.value)}
-                  placeholder={timelineSpan?.start}
-                />
-              </label>
-              <label className="field">
-                Fin
-                <input
-                  className="input"
-                  type="time"
-                  value={reservationEndTime}
-                  onChange={(event) => setReservationEndTime(event.target.value)}
-                  placeholder={timelineSpan?.end}
-                />
-              </label>
-            </details>
-            {facilityConflict ? (
-              <p className="notice notice--error" role="alert">
-                {facilityConflict}
+            {/* Solo si el evento usa un espacio: horario, responsable y estado de la reserva. */}
+            {calendarReservationForm.facility_id && (
+              <>
+              {/* La fecha es la del evento y el horario sale del cronograma: no se vuelve a pedir. */}
+              <p className="field-hint">
+                {calendarEventForm.date
+                  ? `Fecha: ${formatShortDate(calendarEventForm.date)} (la del evento)`
+                  : 'Fecha: elige la fecha del evento arriba'}
+                {timelineSpan && !reservationStartTime && !reservationEndTime
+                  ? ` · Horario del cronograma: ${timelineSpan.start} – ${timelineSpan.end}`
+                  : ''}
               </p>
-            ) : null}
-            <label className="field">
-              Responsable
-              <input
-                className="input"
-                value={responsableName}
-                onChange={(event) => {
-                  const value = event.target.value
-                  setResponsableName(value)
-                  const match = people.find(
-                    (person) => person.name.toLowerCase() === value.trim().toLowerCase()
-                  )
-                  setCalendarReservationForm({
-                    ...calendarReservationForm,
-                    responsable_person_id: match ? String(match.id) : '',
-                  })
-                }}
-                list="responsable-options"
-                placeholder="Ingresa o selecciona el nombre del responsable"
-              />
-            </label>
-            <datalist id="responsable-options">
-              {people.map((person) => (
-                <option key={`responsable-${person.id}`} value={person.name} />
-              ))}
-            </datalist>
-            <label className="field">
-              Estado
-              <select
-                className="input"
-                value={calendarReservationForm.estado}
-                onChange={(event) =>
-                  setCalendarReservationForm({
-                    ...calendarReservationForm,
-                    estado: event.target.value,
-                  })
-                }
-              >
-                <option value="">Selecciona estado</option>
-                <option value="Confirmado">Confirmado</option>
-                <option value="Pendiente">Pendiente</option>
-              </select>
-            </label>
+              <details className="reservation-time-override" open={Boolean(reservationStartTime || reservationEndTime) || !timelineSpan}>
+                <summary>
+                  {timelineSpan ? 'Usar otro horario para el espacio' : 'Horario del espacio'}
+                </summary>
+                <label className="field">
+                  Inicio
+                  <input
+                    className="input"
+                    type="time"
+                    value={reservationStartTime}
+                    onChange={(event) => setReservationStartTime(event.target.value)}
+                    placeholder={timelineSpan?.start}
+                  />
+                </label>
+                <label className="field">
+                  Fin
+                  <input
+                    className="input"
+                    type="time"
+                    value={reservationEndTime}
+                    onChange={(event) => setReservationEndTime(event.target.value)}
+                    placeholder={timelineSpan?.end}
+                  />
+                </label>
+              </details>
+              {facilityConflict ? (
+                <p className="notice notice--error" role="alert">
+                  {facilityConflict}
+                </p>
+              ) : null}
+              <label className="field">
+                Responsable
+                <input
+                  className="input"
+                  value={responsableName}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setResponsableName(value)
+                    const match = people.find(
+                      (person) => person.name.toLowerCase() === value.trim().toLowerCase()
+                    )
+                    setCalendarReservationForm({
+                      ...calendarReservationForm,
+                      responsable_person_id: match ? String(match.id) : '',
+                    })
+                  }}
+                  list="responsable-options"
+                  placeholder="Ingresa o selecciona el nombre del responsable"
+                />
+              </label>
+              <datalist id="responsable-options">
+                {people.map((person) => (
+                  <option key={`responsable-${person.id}`} value={person.name} />
+                ))}
+              </datalist>
+              <label className="field">
+                Estado
+                <select
+                  className="input"
+                  value={calendarReservationForm.estado}
+                  onChange={(event) =>
+                    setCalendarReservationForm({
+                      ...calendarReservationForm,
+                      estado: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Selecciona estado</option>
+                  <option value="Confirmado">Confirmado</option>
+                  <option value="Pendiente">Pendiente</option>
+                </select>
+              </label>
+              </>
+            )}
           </div>
 
           <div className="form-actions">
             <button className="primary" type="submit">
-              Guardar evento y reserva
+              {calendarReservationForm.facility_id ? 'Guardar evento y reserva' : 'Guardar evento'}
             </button>
-            <button className="action-button" type="button" onClick={onClear}>
-              Limpiar formulario
+            <button className="action-button" type="button" onClick={closeEditor}>
+              Cancelar
             </button>
             {(calendarEventForm.id || calendarReservationForm.id) && (
-              <button className="action-button danger" type="button" onClick={onDelete}>
-                Eliminar registro
+              <button className="action-button danger" type="button" onClick={() => void handleEditorDelete()}>
+                Eliminar evento
               </button>
             )}
           </div>
@@ -1093,7 +1171,7 @@ const CalendarPanel = ({
       </div>
 
       {calendarEventForm.id && (
-        <div className="module-panel calendar-combined-card" id="event-invitees">
+        <div className="calendar-modal__section" id="event-invitees">
           <div className="module-summary">
             <div>
               <h3>Invitados</h3>
@@ -1117,12 +1195,29 @@ const CalendarPanel = ({
         </div>
       )}
 
-      <div className="module-panel calendar-combined-card">
-        <div className="module-summary">
+      </div>
+      </div>
+      </ModalPortal>
+    )}
+
+    {editor === 'types' && (
+      <ModalPortal>
+      <div className="modal-backdrop" onClick={closeEditor}>
+      <div
+        className="modal calendar-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="calendar-types-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="modal-header">
           <div>
-            <h3>Tipos de cronograma</h3>
-            <p>Administra los tipos disponibles para los bloques del evento.</p>
+            <h3 id="calendar-types-title">Tipos de cronograma</h3>
+            <p className="calendar-modal__hint">Los tipos que se eligen en cada bloque del cronograma de un evento.</p>
           </div>
+          <button className="action-button ghost" type="button" onClick={closeEditor} aria-label="Cerrar">
+            ✕
+          </button>
         </div>
         <div className="form">
           <label className="field">
@@ -1182,7 +1277,9 @@ const CalendarPanel = ({
           </div>
         </div>
       </div>
-    </div>
+      </div>
+      </ModalPortal>
+    )}
   </section>
   )
 }

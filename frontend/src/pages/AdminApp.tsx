@@ -871,35 +871,32 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     setResponsableName('')
   }
 
-  const handleCalendarCombinedSubmit = async (event: FormEvent) => {
+  const handleCalendarCombinedSubmit = async (event: FormEvent): Promise<boolean> => {
     event.preventDefault()
     setActionStatus(null)
     try {
       if (!calendarEventForm.name) {
         setActionStatus('Completa el nombre del evento')
-        return
+        return false
       }
-      if (!calendarReservationForm.facility_id) {
-        setActionStatus('Selecciona un espacio para la reserva')
-        return
-      }
-
       if (!calendarEventForm.date) {
         setActionStatus('Elige la fecha del evento')
-        return
+        return false
       }
 
       // Horario de la reserva: el que se escribió, o el que cubre el cronograma.
       const timelineSpan = timelineSpanOf(calendarEventForm.timeline_blocks)
       const reservationStart = reservationStartTime || timelineSpan?.start || ''
       const reservationEnd = reservationEndTime || timelineSpan?.end || ''
-      if (!reservationStart || !reservationEnd) {
+      // La reserva de espacio es opcional: sin espacio elegido, el evento se guarda solo.
+      const withSpace = Boolean(calendarReservationForm.facility_id)
+      if (withSpace && (!reservationStart || !reservationEnd)) {
         setActionStatus('Indica el horario: agrega bloques al cronograma o escribe inicio y fin de la reserva')
-        return
+        return false
       }
-      if (reservationStart >= reservationEnd) {
+      if (withSpace && reservationStart >= reservationEnd) {
         setActionStatus('La hora de inicio de la reserva debe ser antes de la hora de fin')
-        return
+        return false
       }
 
       const currentEventId = calendarEventForm.id ? Number(calendarEventForm.id) : null
@@ -910,7 +907,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
           ? reservations.data.find((item) => item.event_id === currentEventId)?.id ?? null
           : null)
 
-      const conflict = findReservationConflict(
+      const conflict = withSpace && findReservationConflict(
         reservations.data,
         Number(calendarReservationForm.facility_id),
         calendarEventForm.date,
@@ -924,12 +921,12 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         setActionStatus(
           `${facilityName} ya está reservado de ${timeOf(conflict.inicio)} a ${timeOf(conflict.fin)}${otherEvent ? ` para «${otherEvent}»` : ''}. Elige otro espacio u horario.`
         )
-        return
+        return false
       }
 
       // La fecha del evento guarda también la hora de inicio (la usan el calendario y la app de músicos).
       const originalTime = currentEventId ? timeOf(eventsById.get(currentEventId)?.date) : ''
-      const eventStartTime = timelineSpan?.start || originalTime || reservationStart
+      const eventStartTime = timelineSpan?.start || originalTime || reservationStart || '00:00'
 
       const eventPayload = {
         name: calendarEventForm.name,
@@ -956,7 +953,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
       if (!eventId) {
         setActionStatus('No se pudo determinar el evento para la reserva')
-        return
+        return false
       }
 
       const timelineLines = calendarEventForm.timeline_blocks
@@ -966,7 +963,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
       if (timelineLines.length && !calendarEventForm.date) {
         setActionStatus('Define la fecha del evento para guardar el cronograma')
-        return
+        return false
       }
 
       const parsedTimeline = timelineLines.map((line) => {
@@ -1032,6 +1029,20 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         })
       }
 
+      if (!withSpace) {
+        // Se quitó el espacio de un evento que tenía reserva: se libera.
+        if (reservationId) {
+          await fetchJson(buildUrl('calendar', `/reservations/${reservationId}`), { method: 'DELETE' })
+        }
+        setActionStatus(calendarEventForm.id ? 'Evento actualizado' : 'Evento creado')
+        handleCalendarCombinedClear()
+        events.refresh()
+        reservations.refresh()
+        eventSchedules.refresh()
+        musicRepertoires.refresh()
+        return true
+      }
+
       const reservationDate = calendarEventForm.date
       const inicio = `${reservationDate}T${reservationStart}`
       const fin = `${reservationDate}T${reservationEnd}`
@@ -1064,13 +1075,15 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       reservations.refresh()
       eventSchedules.refresh()
       musicRepertoires.refresh()
+      return true
     } catch (err) {
       setActionStatus(err instanceof Error ? err.message : 'Error guardando evento y reserva')
+      return false
     }
   }
 
-  const handleCalendarCombinedDelete = async () => {
-    if (!calendarReservationForm.id && !calendarEventForm.id) return
+  const handleCalendarCombinedDelete = async (): Promise<boolean> => {
+    if (!calendarReservationForm.id && !calendarEventForm.id) return false
     setActionStatus(null)
     try {
       if (calendarReservationForm.id) {
@@ -1086,9 +1099,11 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       handleCalendarCombinedClear()
       events.refresh()
       reservations.refresh()
-      setActionStatus('Evento y reserva eliminados')
+      setActionStatus(calendarReservationForm.id ? 'Evento y reserva eliminados' : 'Evento eliminado')
+      return true
     } catch (err) {
       setActionStatus(err instanceof Error ? err.message : 'Error eliminando evento y reserva')
+      return false
     }
   }
 
@@ -1349,6 +1364,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             onSubmit={handleCalendarCombinedSubmit}
             onClear={handleCalendarCombinedClear}
             onDelete={handleCalendarCombinedDelete}
+            statusMessage={actionStatus}
           />
         )}
 
