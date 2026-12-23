@@ -172,6 +172,50 @@ export const authFetch = async (url: string, options: RequestInit = {}): Promise
   return response
 }
 
+export type UploadProgress = { loaded: number; total: number }
+
+export class UploadAbortedError extends Error {
+  constructor() {
+    super('Subida cancelada.')
+    this.name = 'UploadAbortedError'
+  }
+}
+
+/**
+ * POST de un formulario con avance real de la subida (fetch no lo informa).
+ * Devuelve el estado y el cuerpo de la respuesta; quien llama decide qué es un error.
+ */
+export const uploadWithProgress = (
+  url: string,
+  body: FormData,
+  onProgress: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
+): Promise<{ status: number; body: string }> =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', url)
+    const token = getAuthToken()
+    if (token) request.setRequestHeader('Authorization', `Bearer ${token}`)
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress({ loaded: event.loaded, total: event.total })
+    }
+    request.onload = () => {
+      if (request.status === 401 && token) notifySessionExpired()
+      resolve({ status: request.status, body: request.responseText })
+    }
+    request.onerror = () => reject(new Error('Se cortó la conexión mientras se subía el archivo. Revisa la red e intenta de nuevo.'))
+    request.ontimeout = request.onerror
+    request.onabort = () => reject(new UploadAbortedError())
+    if (signal) {
+      if (signal.aborted) {
+        reject(new UploadAbortedError())
+        return
+      }
+      signal.addEventListener('abort', () => request.abort(), { once: true })
+    }
+    request.send(body)
+  })
+
 /** Texto para la persona a partir del cuerpo de error del backend ({"detail": ...}). */
 export const readableDetail = (raw: string, status: number): string => {
   try {
@@ -184,6 +228,7 @@ export const readableDetail = (raw: string, status: number): string => {
   if (raw.trim() && !raw.trim().startsWith('<')) return raw
   if (status >= 500) return 'El servidor tuvo un problema. Intenta de nuevo en un momento.'
   if (status === 403) return 'No tienes permiso para hacer esto.'
+  if (status === 413) return 'El archivo es demasiado grande para el servidor.'
   if (status === 404) return 'No se encontró lo que buscas; quizá alguien lo eliminó.'
   return `No se pudo completar la acción (error ${status}).`
 }
