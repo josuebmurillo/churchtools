@@ -20,9 +20,7 @@ def no_ffmpeg(monkeypatch):
         shutil.copyfile(source, target)
         return Path(target)
 
-    monkeypatch.setattr(multitracks, "to_master_wav", copy)
     monkeypatch.setattr(multitracks, "to_stream_mp3", copy)
-    monkeypatch.setattr(multitracks, "extract_guide_master_wav", copy)
     monkeypatch.setattr(multitracks, "run_post_upload_tasks", lambda song_id: None)
 
 
@@ -124,6 +122,11 @@ def test_upload_reports_progress_until_done(client, no_ffmpeg, monkeypatch):
     final = _status(client, headers, song_id)
     assert final["status"] == "done" and final["total_stems"] == 3
     assert _stem_files(client, headers, song_id) == ["Bass.wav", "Click.wav", "Keys 1.wav"]
+    song_dir = multitracks.get_song_dir(song_id)
+    assert not list(song_dir.glob("*.wav"))  # solo se guarda el MP3 de cada pista y de la guía
+    assert len(list(song_dir.glob("*.mp3"))) == 4
+    stems = client.get(f"/api/multitracks/songs/{song_id}/stems", headers=headers).json()
+    assert {stem["format"] for stem in stems} == {"mp3"}
     assert not any(multitracks.get_upload_staging_root().glob(f"song_{song_id}_*"))  # sin restos
 
 
@@ -156,15 +159,15 @@ def test_failed_conversion_keeps_previous_tracks(client, no_ffmpeg, monkeypatch)
     monkeypatch.setattr(multitracks, "guide_analysis_available", lambda: False)
     assert _upload(client, headers, song_id, "Bass.wav").status_code == 202
     song_dir = multitracks.get_song_dir(song_id)
-    files_before = sorted(path.name for path in song_dir.glob("*.wav"))
+    files_before = sorted(path.name for path in song_dir.iterdir())
 
     def broken(source, target, *args, **kwargs):
         if "Drums" in Path(source).name:
-            raise multitracks.HTTPException(status_code=500, detail="No se pudo convertir stem a WAV master")
+            raise multitracks.HTTPException(status_code=500, detail="No se pudo convertir la pista a MP3")
         Path(target).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
 
-    monkeypatch.setattr(multitracks, "to_master_wav", broken)
+    monkeypatch.setattr(multitracks, "to_stream_mp3", broken)
     response = _upload(client, headers, song_id, "Keys.wav", "Drums.wav", "Pad.wav")
     assert response.status_code == 202  # el problema aparece al convertir, después de responder
 
@@ -172,7 +175,9 @@ def test_failed_conversion_keeps_previous_tracks(client, no_ffmpeg, monkeypatch)
     assert status["status"] == "failed"
     assert "convertir" in status["detail"]
     assert _stem_files(client, headers, song_id) == ["Bass.wav"]
-    assert sorted(path.name for path in song_dir.glob("*.wav")) == files_before  # sin archivos sueltos
+    assert sorted(path.name for path in song_dir.iterdir() if path.name != "upload_status.json") == sorted(
+        name for name in files_before if name != "upload_status.json"
+    )  # sin archivos sueltos
 
 
 def test_second_upload_while_processing_is_rejected(client, no_ffmpeg, monkeypatch):
@@ -238,41 +243,101 @@ def test_click_cues_y_guia_se_convierten_livianos(stem_name, spoken):
     assert is_spoken_stem(stem_name) is spoken
 
 
-def test_reencode_replaces_stream_and_keeps_master(tmp_path, monkeypatch):
-    from app.modules.multitracks import reencode
+def _real_wav(path: Path, seconds: float = 1.0) -> Path:
+    import wave
+
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(8000)
+        wav_file.writeframes(b"\x00\x00" * int(8000 * seconds))
+    return path
+
+
+def _old_stem(storage: Path, song_id: int, name: str = "Click") -> int:
     from app.modules.multitracks.router import SessionLocal as StemSession
     from app.modules.multitracks.router import StemModel
 
-    master = tmp_path / "abc.wav"
-    master.write_bytes(b"RIFF-original")
-    (tmp_path / "abc.stream.mp3").write_bytes(b"x" * 1000)
     with StemSession() as db:
-        db.add(
-            StemModel(
-                song_id=4242,
-                stem_name="Click",
-                filename="Click.wav",
-                format="wav",
-                content_type="audio/wav",
-                storage_path=str(master),
-            )
+        item = StemModel(
+            song_id=song_id,
+            stem_name=name,
+            filename=f"{name}.wav",
+            format="wav",
+            content_type="audio/wav",
+            storage_path=str(storage),
         )
+        db.add(item)
         db.commit()
+        return item.id
 
+
+@pytest.fixture
+def compact_env(tmp_path, monkeypatch):
+    from app.modules.multitracks import compact
+
+    monkeypatch.setattr(compact, "STORAGE_DIR", str(tmp_path / "vacío"))
+    monkeypatch.setattr(compact, "get_song_guide_master_path", lambda song: tmp_path / "no-guide.wav")
+    monkeypatch.setattr(compact, "get_song_mix_master_path", lambda song: tmp_path / "no-mix.wav")
+    # En CI no hay ffprobe: el MP3 "dura" lo que diga su contenido (b"1.0" = 1 s).
+    monkeypatch.setattr(compact, "get_audio_duration_seconds", lambda path: float(path.read_text() or 0))
+    return compact
+
+
+def test_compact_borra_el_wav_solo_con_su_mp3_verificado(tmp_path, compact_env):
+    from app.modules.multitracks.router import SessionLocal as StemSession
+    from app.modules.multitracks.router import StemModel
+
+    good = _real_wav(tmp_path / "bueno.wav")
+    (tmp_path / "bueno.stream.mp3").write_text("1.0")
+    short = _real_wav(tmp_path / "corto.wav", seconds=5)
+    (tmp_path / "corto.stream.mp3").write_text("2.0")  # MP3 incompleto: dura menos que el WAV
+    good_id = _old_stem(good, 5151)
+    short_id = _old_stem(short, 5151, "Bajo")
+
+    def failing_convert(source, target, *, spoken=False):
+        raise multitracks.HTTPException(status_code=500, detail="sin ffmpeg")
+
+    compact_env.to_stream_mp3 = failing_convert  # el MP3 corto no se puede rehacer
+
+    removed, freed = compact_env.compact(5151, dry_run=True)
+    assert removed == 2 and good.exists() and short.exists()  # el ensayo no toca nada
+
+    removed, freed = compact_env.compact(5151)
+    assert removed == 1 and freed > 0
+    assert not good.exists()
+    assert short.exists()  # sin un MP3 completo se conserva el WAV
+    with StemSession() as db:
+        assert db.get(StemModel, good_id).storage_path == str(tmp_path / "bueno.stream.mp3")
+        assert db.get(StemModel, good_id).format == "mp3"
+        assert db.get(StemModel, short_id).storage_path == str(short)
+
+
+def test_compact_convierte_si_falta_el_mp3(tmp_path, compact_env, monkeypatch):
+    wav = _real_wav(tmp_path / "sinmp3.wav")
+    _old_stem(wav, 5252)
     calls = []
 
     def fake_mp3(source, target, *, spoken=False):
-        calls.append((source.name, spoken))
-        target.write_bytes(b"y" * 300)
+        calls.append(spoken)
+        target.write_text("1.0")
 
-    monkeypatch.setattr(reencode, "to_stream_mp3", fake_mp3)
-    monkeypatch.setattr(reencode, "get_song_guide_master_path", lambda song: tmp_path / "no-guide.wav")
-    monkeypatch.setattr(reencode, "get_song_mix_master_path", lambda song: tmp_path / "no-mix.wav")
-
-    converted, before, after = reencode.reencode(4242)
-
-    assert (converted, before, after) == (1, 1000, 300)
-    assert calls == [("abc.wav", True)]  # el click se convierte liviano
-    assert master.read_bytes() == b"RIFF-original"
-    assert (tmp_path / "abc.stream.mp3").read_bytes() == b"y" * 300
+    monkeypatch.setattr(compact_env, "to_stream_mp3", fake_mp3)
+    removed, _ = compact_env.compact(5252)
+    assert removed == 1 and calls == [True]  # el click se convierte liviano
+    assert not wav.exists() and (tmp_path / "sinmp3.stream.mp3").exists()
     assert not list(tmp_path.glob("*.tmp.mp3"))
+
+
+def test_pista_vieja_se_sigue_escuchando(client, tmp_path):
+    headers = user_headers(client, "multipista8", "music:canciones")
+    wav = _real_wav(tmp_path / "vieja.wav")
+    stem_id = _old_stem(wav, 5353)
+    listed = client.get("/api/multitracks/songs/5353/stems", headers=headers).json()
+    url = next(stem["url"] for stem in listed if stem["id"] == stem_id)
+    response = client.get(url)
+    assert response.status_code == 200 and response.headers["content-type"] == "audio/wav"
+
+    (tmp_path / "vieja.stream.mp3").write_bytes(b"ID3mp3")
+    response = client.get(url)
+    assert response.status_code == 200 and response.headers["content-type"] == "audio/mpeg"

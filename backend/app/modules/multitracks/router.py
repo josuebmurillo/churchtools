@@ -23,7 +23,6 @@ from sqlalchemy.orm import declarative_base
 from app.core.db import SessionLocal, engine
 from app.core.signed_urls import sign_path
 
-from .audio_extractor import extract_guide_master_wav
 from .guide_analyzer import analyze_guide_audio
 from .guide_detector import detect_guide_audio_file, filter_stem_audio_files
 from .structure_exporter import export_structure_json
@@ -34,6 +33,7 @@ router = APIRouter()
 
 STORAGE_DIR = os.getenv("MULTITRACKS_STORAGE_DIR", "/data/multitracks")
 FFMPEG_BIN = os.getenv("MULTITRACKS_FFMPEG_BIN", "ffmpeg")
+FFPROBE_BIN = os.getenv("MULTITRACKS_FFPROBE_BIN", "ffprobe")
 WAVEFORM_BINS_DEFAULT = int(os.getenv("MULTITRACKS_WAVEFORM_BINS", "180"))
 # "base" reconoce bien las indicaciones habladas de la guía ("Verso", "Coro"...); "tiny" se equivoca más.
 WHISPER_MODEL_NAME = os.getenv("MULTITRACKS_WHISPER_MODEL", "base")
@@ -288,6 +288,21 @@ def to_preview_wav(source_wav_path: Path, target_preview_path: Path, max_seconds
     )
 
 
+def get_audio_duration_seconds(path: Path) -> float:
+    if path.suffix.lower() != ".wav":
+        try:
+            result = subprocess.run(
+                [FFPROBE_BIN, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return float(result.stdout.strip() or 0)
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            return 0.0
+    return get_wav_duration_seconds(path)
+
+
 def get_wav_duration_seconds(wav_path: Path) -> float:
     try:
         with wave.open(str(wav_path), "rb") as wav_file:
@@ -361,35 +376,45 @@ def load_analysis_status(song_id: int) -> GuideAnalysisStatusPublic:
     )
 
 
+def playable_audio_path(path: Path) -> Path | None:
+    """El MP3 de ensayo de un archivo guardado. Las cargas nuevas guardan solo el MP3; las anteriores
+    pueden tener además el WAV original (y si les falta el MP3, se entrega ese WAV)."""
+    if path.suffix.lower() == ".mp3":
+        return path if path.exists() else None
+    stream = get_stream_path_from_master(path)
+    if stream.exists():
+        return stream
+    return path if path.exists() else None
+
+
+def audio_media_type(path: Path) -> str:
+    return "audio/mpeg" if path.suffix.lower() == ".mp3" else "audio/wav"
+
+
 def get_song_guide_selected_path(song_id: int) -> tuple[Path, str, str] | None:
-    guide_master = get_song_guide_master_path(song_id)
-    if not guide_master.exists():
+    selected = playable_audio_path(get_song_guide_master_path(song_id))
+    if selected is None:
         return None
-
-    guide_stream = get_stream_path_from_master(guide_master)
-    if guide_stream.exists():
-        return guide_stream, "audio/mpeg", "guide_track.mp3"
-
-    return guide_master, "audio/wav", GUIDE_MASTER_FILENAME
+    return (
+        selected,
+        audio_media_type(selected),
+        f"guide_track{'.mp3' if selected.suffix == '.mp3' else '.wav'}",
+    )
 
 
 def get_song_mix_selected_path(song_id: int) -> tuple[Path, str, str] | None:
-    mix_master = get_song_mix_master_path(song_id)
-    if not mix_master.exists():
+    selected = playable_audio_path(get_song_mix_master_path(song_id))
+    if selected is None:
         return None
-
-    mix_stream = get_stream_path_from_master(mix_master)
-    if mix_stream.exists():
-        return mix_stream, "audio/mpeg", "song_mix.mp3"
-
-    return mix_master, "audio/wav", MIX_MASTER_FILENAME
+    return selected, audio_media_type(selected), f"song_mix{'.mp3' if selected.suffix == '.mp3' else '.wav'}"
 
 
 def get_song_stem_master_paths(song_id: int) -> list[Path]:
+    """Audio de cada pista (MP3, o WAV en cargas anteriores) para la forma de onda y la mezcla."""
     with SessionLocal() as db:
         items = db.query(StemModel).filter(StemModel.song_id == song_id).order_by(StemModel.id.asc()).all()
-    paths = [Path(item.storage_path) for item in items]
-    return [path for path in paths if path.exists()]
+    paths = [playable_audio_path(Path(item.storage_path)) for item in items]
+    return [path for path in paths if path is not None]
 
 
 def build_mixdown_wav(stem_paths: list[Path], output_path: Path) -> None:
@@ -566,6 +591,8 @@ def generate_and_store_song_mix(song_id: int) -> None:
     except HTTPException:
         if mix_stream.exists():
             mix_stream.unlink()
+        return  # sin MP3 se conserva el WAV para poder escucharla igual
+    mix_master.unlink(missing_ok=True)  # con el MP3 listo, el WAV ya no hace falta
 
 
 def guide_analysis_available() -> bool:
@@ -574,19 +601,19 @@ def guide_analysis_available() -> bool:
 
 
 def run_priority_structure_analysis(song_id: int, guide_filename: str) -> None:
-    guide_master = get_song_guide_master_path(song_id)
-    if not guide_master.exists():
+    guide_master = playable_audio_path(get_song_guide_master_path(song_id))
+    if guide_master is None:
         write_analysis_status(
             song_id,
             status="failed",
             sections_found=0,
             attempts=0,
-            detail="No existe guide_track.wav para analizar",
+            detail="No hay audio guía para analizar",
         )
         return
 
     best_structure: list[dict[str, str]] = []
-    guide_duration_seconds = get_wav_duration_seconds(guide_master)
+    guide_duration_seconds = get_audio_duration_seconds(guide_master)
     dynamic_pass_2_seconds = max(ANALYSIS_PASS_2_SECONDS, int(guide_duration_seconds) + 2)
     pass_specs = [
         (WHISPER_MODEL_NAME, ANALYSIS_PASS_1_SECONDS),
@@ -981,17 +1008,17 @@ def plan_zip_contents(zip_path: Path) -> tuple[Path | None, list[Path]]:
 
 
 def convert_stem(source: Path, song_dir: Path) -> tuple[Path, str]:
+    """Convierte la pista del ZIP directo al MP3 de ensayo. El WAV del ZIP no se guarda: se borra
+    apenas su MP3 está listo, así una carga grande no ocupa el doble de disco mientras se procesa."""
     safe_name = Path(source.name).name
-    master_path = song_dir / f"{uuid.uuid4().hex}.wav"
-    to_master_wav(source, master_path)
-    stream_path = get_stream_path_from_master(master_path)
+    mp3_path = song_dir / f"{uuid.uuid4().hex}.mp3"
     try:
-        to_stream_mp3(master_path, stream_path, spoken=is_spoken_stem(normalize_stem_name(safe_name)))
-    except HTTPException:
-        # Sin MP3 se ensaya igual con el WAV.
-        if stream_path.exists():
-            stream_path.unlink()
-    return master_path, safe_name
+        to_stream_mp3(source, mp3_path, spoken=is_spoken_stem(normalize_stem_name(safe_name)))
+    except BaseException:
+        mp3_path.unlink(missing_ok=True)
+        raise
+    source.unlink(missing_ok=True)
+    return mp3_path, safe_name
 
 
 def delete_master_and_stream(master_path: Path) -> None:
@@ -1046,11 +1073,11 @@ def process_multitrack_upload(song_id: int, staging_dir: Path) -> None:
             detail=f"Preparando pistas: 0 de {total}",
         )
 
-        guide_master_tmp = staging_dir / "guide_track.wav"
+        guide_stream_tmp = staging_dir / "guide_track.stream.mp3"
 
         def convert_guide() -> bool:
             try:
-                extract_guide_master_wav(guide_file, guide_master_tmp, ffmpeg_bin=FFMPEG_BIN)
+                to_stream_mp3(guide_file, guide_stream_tmp, spoken=True)
                 return True
             except Exception as exc:  # una guía rota no impide ensayar con las pistas
                 logger.warning("No se pudo preparar la guía de song_id=%s: %s", song_id, exc)
@@ -1088,15 +1115,10 @@ def process_multitrack_upload(song_id: int, staging_dir: Path) -> None:
 
         guide_filename: str | None = None
         if guide_ok:
-            guide_master = get_song_guide_master_path(song_id)
-            shutil.move(str(guide_master_tmp), guide_master)
+            shutil.move(
+                str(guide_stream_tmp), get_stream_path_from_master(get_song_guide_master_path(song_id))
+            )
             guide_filename = guide_file.name
-            guide_stream = get_stream_path_from_master(guide_master)
-            try:
-                to_stream_mp3(guide_master, guide_stream, spoken=True)
-            except HTTPException:
-                if guide_stream.exists():
-                    guide_stream.unlink()
 
         with SessionLocal() as db:
             for master_path, safe_name in results:
@@ -1105,8 +1127,8 @@ def process_multitrack_upload(song_id: int, staging_dir: Path) -> None:
                         song_id=song_id,
                         stem_name=normalize_stem_name(safe_name),
                         filename=safe_name,
-                        format="wav",
-                        content_type="audio/wav",
+                        format="mp3",
+                        content_type="audio/mpeg",
                         storage_path=str(master_path),
                     )
                 )
@@ -1213,15 +1235,12 @@ def stream_stem(stem_id: int, request: Request):
         if not item:
             raise HTTPException(status_code=404, detail="Esa pista no existe.")
 
-        file_path = Path(item.storage_path)
-        if not file_path.exists():
+        audio_path = playable_audio_path(Path(item.storage_path))
+        if audio_path is None:
             raise HTTPException(status_code=404, detail="No se encontró el archivo de la pista.")
-
-        # Se entrega el MP3 liviano si existe; el WAV original solo si no se pudo convertir.
-        stream_path = get_stream_path_from_master(file_path)
-        if stream_path.exists():
-            return audio_file_response(stream_path, "audio/mpeg", f"{Path(item.filename).stem}.mp3", request)
-        return audio_file_response(file_path, item.content_type or "audio/wav", item.filename, request)
+        extension = audio_path.suffix.lower()
+        filename = f"{Path(item.filename).stem}{extension}"
+        return audio_file_response(audio_path, audio_media_type(audio_path), filename, request)
 
 
 @router.get("/songs/{song_id}/guide/file")

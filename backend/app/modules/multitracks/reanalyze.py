@@ -17,6 +17,7 @@ from app.modules.multitracks.router import (
     STORAGE_DIR,
     get_song_guide_master_path,
     guide_analysis_available,
+    playable_audio_path,
     run_priority_structure_analysis,
 )
 
@@ -28,7 +29,7 @@ def songs_with_guide() -> list[int]:
             song_id = int(folder.name.removeprefix("song_"))
         except ValueError:
             continue
-        if get_song_guide_master_path(song_id).exists():
+        if playable_audio_path(get_song_guide_master_path(song_id)) is not None:
             songs.append(song_id)
     return sorted(songs)
 
