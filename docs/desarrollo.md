@@ -31,7 +31,7 @@ Backend:
 | `SECURITY_TOKEN_EXPIRE_MINUTES` | `60` | Vigencia del token |
 | `PDFS_STORAGE_DIR` | `/data/pdfs` | Carpeta de archivos PDF |
 | `MULTITRACKS_STORAGE_DIR` | `/data/multitracks` | Carpeta de stems y audios |
-| `MULTITRACKS_WHISPER_MODEL` | `tiny` | Modelo de Whisper (si está instalado) |
+| `MULTITRACKS_WHISPER_MODEL` | `base` | Modelo de transcripción para detectar secciones (`tiny`, `base` o `small`) |
 | `MULTITRACKS_WHISPER_DEVICE` | auto | `cpu` o `cuda` |
 | `SIGNED_URL_TTL_SECONDS` | `43200` (12 h) | Vigencia de las URL firmadas de PDF y audio |
 

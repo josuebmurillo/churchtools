@@ -14,12 +14,14 @@ Arquitectura: **monolito modular**. Un backend FastAPI sirve todos los módulos 
 
 ```
 backend/        API (monolito modular): app/core, app/modules/<modulo>, tests
-frontend/       SPA React + Vite (administración y músicos)
+frontend/       SPA React + Vite (administración, músicos y voluntarios)
 docs/           Documentación técnica (ver docs/README.md)
 scripts/        Utilidades: pruebas y datos de demostración
 archive/        Código fuera de alcance por ahora (Moodle, pruebas de la versión anterior)
 .github/        CI y agentes de apoyo
+deploy/         Proxy de producción (Caddyfile)
 docker-compose.yml
+docker-compose.prod.yml   Producción: proxy con HTTPS y sin puertos internos expuestos
 ```
 
 ## Inicio rápido con Docker
@@ -47,8 +49,9 @@ CHURCH_DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/churc
 # Frontend
 cd frontend
 npm ci
-npm run dev        # administración en https://localhost:8080
-npm run dev:music  # músicos en https://localhost:5174
+npm run dev:admin       # administración en https://localhost:5173
+npm run dev:music       # músicos en https://localhost:5174
+npm run dev:volunteers  # voluntarios en https://localhost:5175
 ```
 
 ## Pruebas
@@ -63,6 +66,9 @@ Ejecuta lint y pruebas del backend (`pytest`) y compila el frontend. La CI en `.
 
 - [Arquitectura](docs/arquitectura.md)
 - [Desarrollo](docs/desarrollo.md)
+- [Despliegue y requisitos](docs/despliegue.md)
+- [Migraciones](docs/migraciones.md) y [respaldos](docs/respaldos.md)
+- [Alcance por versiones](docs/alcance.md)
 - [API](docs/api.md)
 - [Permisos](docs/permisos.md)
 - [Decisiones de arquitectura](docs/decisiones/)
@@ -70,7 +76,7 @@ Ejecuta lint y pruebas del backend (`pytest`) y compila el frontend. La CI en `.
 
 ## Estado y pendientes
 
-- Multitracks: el procesamiento de audio (ffmpeg y Whisper) se ejecuta dentro del backend. Separarlo en un worker es el siguiente paso.
-- Migraciones: el esquema se crea al arrancar (`create_all`). Alembic queda para cuando se formalicen migraciones.
-- Frontend: ESLint reporta errores pendientes (ver la CI, job `lint-frontend`).
+- Multipistas: la conversión de audio (ffmpeg) y la detección de secciones (faster-whisper) corren dentro del backend, en segundo plano. Separarlas en un worker es el siguiente paso si la carga crece.
+- Producción: falta una alerta externa si el sitio se cae (ver [docs/despliegue.md](docs/despliegue.md#operación)).
+- Frontend: ESLint sin errores; quedan 8 avisos en el motor de audio (ver [docs/desarrollo.md](docs/desarrollo.md)).
 - Finanzas y las integraciones con Moodle y AppSheet quedan fuera del alcance actual.

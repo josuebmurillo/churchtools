@@ -1,0 +1,50 @@
+# Producción: se suma a docker-compose.yml (ver docs/despliegue.md).
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# - Solo el proxy (Caddy) queda abierto al público, en los puertos 80 y 443.
+# - Backend y frontends quedan dentro de la red de Docker.
+# - Todo se reinicia solo si se cae o si el servidor se reinicia.
+
+services:
+  app-db:
+    restart: unless-stopped
+
+  backend:
+    ports: !reset []
+    restart: unless-stopped
+
+  frontend:
+    ports: !reset []
+    restart: unless-stopped
+
+  music-frontend:
+    ports: !reset []
+    restart: unless-stopped
+
+  volunteers-frontend:
+    ports: !reset []
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Define ACME_EMAIL en el archivo .env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?Define ADMIN_DOMAIN en el archivo .env}
+      MUSIC_DOMAIN: ${MUSIC_DOMAIN:?Define MUSIC_DOMAIN en el archivo .env}
+      VOLUNTEERS_DOMAIN: ${VOLUNTEERS_DOMAIN:?Define VOLUNTEERS_DOMAIN en el archivo .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - music-frontend
+      - volunteers-frontend
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

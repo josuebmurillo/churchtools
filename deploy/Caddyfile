@@ -1,0 +1,28 @@
+# Proxy de producción: un subdominio por app, HTTPS automático con Let's Encrypt.
+# Los dominios y el correo salen del .env (ver docs/despliegue.md).
+{
+	email {$ACME_EMAIL}
+}
+
+# Cada frontend sirve HTTPS dentro de la red de Docker con un certificado propio (el de
+# frontend/certs): Caddy lo usa solo entre contenedores, por eso no lo verifica.
+(app) {
+	reverse_proxy https://{args[0]}:443 {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+	encode zstd gzip
+}
+
+{$ADMIN_DOMAIN} {
+	import app frontend
+}
+
+{$MUSIC_DOMAIN} {
+	import app music-frontend
+}
+
+{$VOLUNTEERS_DOMAIN} {
+	import app volunteers-frontend
+}

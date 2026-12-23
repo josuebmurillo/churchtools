@@ -29,17 +29,17 @@ Cada módulo vive en `backend/app/modules/<nombre>/`, con su `router.py` (rutas,
 | Módulo | Responsabilidad | Acceso |
 |---|---|---|
 | security | Usuarios, roles, permisos, login y `auth/me` | Administración de usuarios: admin |
-| people | Personas, membresías, discipulado, asistencia | Abierto |
+| people | Personas, membresías, discipulado, asistencia | Leer: sesión. Escribir: `admin:personas` |
 | ministries | Ministerios, equipos y roles de equipo | Permiso `admin:ministerios` |
 | events | Eventos y cronogramas | Permiso `volunteers:eventos` |
 | music | Canciones, repertorios y setlists | Permisos `music:*` |
-| multitracks | Stems, guías, waveform y estructura de canciones | Abierto (ver pendientes) |
-| comms | Anuncios y notificaciones | Abierto |
-| groups | Grupos pequeños y miembros | Abierto |
+| multitracks | Pistas, guía, forma de onda y secciones de canciones | Leer: sesión. Subir o borrar: `music:canciones` |
+| comms | Anuncios y notificaciones | Leer: sesión. Escribir: `admin:comunicados` |
+| groups | Grupos pequeños y miembros | Leer: sesión. Escribir: `admin:personas` |
 | volunteers | Roles, turnos y asignaciones | Permisos `volunteers:*` |
 | calendar | Espacios y reservas | Permiso `admin:calendario` |
 | reports | Reportes operativos (no financieros) | Permiso `admin:metricas` |
-| pdfs | Almacenamiento de archivos PDF | Abierto |
+| pdfs | Almacenamiento de archivos PDF | Leer: sesión. Subir o borrar: `music:canciones` |
 | consejeria | Solicitudes y seguimiento de consejería | Permiso `admin:consejerias` |
 | vendors | Proveedores | Permiso `admin:proveedores` |
 
@@ -66,12 +66,14 @@ Un único código fuente produce tres aplicaciones mediante `VITE_APP_VARIANT` (
 En local cada app tiene su puerto (443, 8443 y 8444). En producción la idea es un subdominio por app, por ejemplo `admin.cdd`, `musicos.cdd` y `voluntarios.cdd`:
 
 1. En `.env`, poner las direcciones públicas: `ADMIN_APP_URL`, `MUSIC_APP_URL` y `VOLUNTEERS_APP_URL`. Se usan al compilar, así que hay que reconstruir los tres frontends al cambiarlas. Con ellas los enlaces de invitación abren la app correcta y el inicio de sesión dice a cada cuenta a qué app entrar.
-2. Apuntar los tres subdominios al servidor y publicar cada frontend en el 443 de su subdominio, normalmente detrás de un proxy inverso (Caddy, Traefik o nginx) que elige el contenedor por nombre de host.
-3. Usar un certificado que cubra los tres nombres (o uno por subdominio). Si el proxy termina el HTTPS, los contenedores pueden servir solo HTTP.
+2. Apuntar los tres subdominios al servidor. `docker-compose.prod.yml` agrega un proxy (Caddy, `deploy/Caddyfile`) que elige el frontend por nombre de host y obtiene los certificados de Let's Encrypt; los demás servicios quedan sin puertos públicos.
+
+Los pasos completos y los requisitos del servidor están en [despliegue.md](despliegue.md).
 
 Cada cuenta entra a la app de su rol. Administración también puede abrir la de voluntarios para ver lo mismo que ellos, y tiene "Mi agenda" en su propia app.
 
 ## Decisiones y evolución
 
 - La decisión de monolito modular está registrada en [decisiones/0001-monolito-modular.md](decisiones/0001-monolito-modular.md).
-- Siguientes pasos: worker separado para multitracks, migraciones con Alembic, esquema por módulo dentro de PostgreSQL y observabilidad (healthchecks y logs estructurados).
+- Ya hechos: migraciones con Alembic ([migraciones.md](migraciones.md)), respaldo diario ([respaldos.md](respaldos.md)) y healthchecks de la base y del backend.
+- Siguientes pasos: worker separado para multipistas, alerta externa si el sitio se cae y logs estructurados. El alcance por versiones está en [alcance.md](alcance.md).
