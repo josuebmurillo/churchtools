@@ -21,6 +21,7 @@ import WaveSurfer from 'wavesurfer.js'
 // import StemWaveform, { type SectionMarker as StemSectionMarker } from '../components/StemWaveform'
 import Panel from '../components/Panel'
 import ModalPortal from '../components/ModalPortal'
+import { createLimiter } from '../utils/limiter'
 import MusicHeader from '../components/MusicHeader'
 import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import MusicAvailability from '../components/MusicAvailability'
@@ -89,7 +90,20 @@ type SectionMarker = {
   label: string
 }
 
-const DRIFT_THRESHOLD_SECONDS = 0.015
+// Desfase tolerado entre pistas antes de corregir. Menos de ~40 ms no se oye, y corregir
+// muy seguido hace que una pista se trabe (cada salto vacía su buffer).
+const DRIFT_THRESHOLD_SECONDS = 0.04
+const DRIFT_RESYNC_COOLDOWN_MS = 1500
+// Las pistas se descargan completas (pocas a la vez) y suenan desde memoria: así ninguna queda
+// esperando conexión mientras suena, aunque la canción tenga 20 pistas o más.
+const STEM_DOWNLOAD_PARALLEL = 4
+const runStemDownload = createLimiter(STEM_DOWNLOAD_PARALLEL)
+
+const medianPlaybackTime = (audios: HTMLAudioElement[]) => {
+  const times = audios.map((audio) => audio.currentTime).sort((a, b) => a - b)
+  const middle = Math.floor(times.length / 2)
+  return times.length % 2 === 1 ? times[middle] : (times[middle - 1] + times[middle]) / 2
+}
 const REBUFFER_FLOOR_SECONDS = 0.18
 const REBUFFER_RESUME_SECONDS = 0.45
 const REBUFFER_CONSECUTIVE_TICKS = 2
@@ -298,6 +312,13 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const previousSetlistPositionsRef = useRef<Record<number, number>>({})
   const audioContextRef = useRef<AudioContext | null>(null)
   const stemAudioRefs = useRef<Record<number, HTMLAudioElement>>({})
+  const stemObjectUrlsRef = useRef<Record<number, string>>({})
+  const stemLastResyncRef = useRef(new WeakMap<HTMLAudioElement, number>())
+
+  const releaseStemObjectUrls = () => {
+    Object.values(stemObjectUrlsRef.current).forEach((url) => URL.revokeObjectURL(url))
+    stemObjectUrlsRef.current = {}
+  }
   const stemMediaSourceRefs = useRef<Record<number, MediaElementAudioSourceNode>>({})
   const stemGainRefs = useRef<Record<number, GainNode>>({})
   const stemAnalyserRefs = useRef<Record<number, AnalyserNode>>({})
@@ -1046,6 +1067,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }, [libraryPracticeSongId, songsById])
 
   const practiceSong = practiceMode === 'library' ? libraryPracticeSong : currentSong
+  // La canción completa (con todos sus datos) para abrir el editor desde el ensayo.
+  const practiceSongRecord = practiceSong ? (songs.data.find((song) => song.id === practiceSong.songId) ?? null) : null
   const currentSongMediaEmbed = getMediaEmbedUrl(practiceSong?.mediaUrl)
   const currentSongMediaLink = practiceSong?.mediaUrl?.trim() ?? ''
   const currentSongMediaProvider = getMediaProvider(practiceSong?.mediaUrl)
@@ -1493,15 +1516,39 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     }
   }
 
+  const loadStemIntoMemory = (stemId: number, url: string, audio: HTMLAudioElement) =>
+    runStemDownload(async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        // Si se cambió de canción mientras esperaba su turno, no se descarga.
+        if (stemAudioRefs.current[stemId] !== audio) return
+        try {
+          const response = await fetch(url)
+          if (!response.ok) throw new Error(String(response.status))
+          const blob = await response.blob()
+          if (stemAudioRefs.current[stemId] !== audio) return
+          const objectUrl = URL.createObjectURL(blob)
+          stemObjectUrlsRef.current[stemId] = objectUrl
+          audio.src = objectUrl
+          audio.load()
+          return
+        } catch {
+          // Un reintento; después la pista queda marcada con error.
+        }
+      }
+      if (stemAudioRefs.current[stemId] === audio) {
+        setStemLoadStatusById((previous) => ({ ...previous, [stemId]: 'error' }))
+      }
+    })
+
   const ensureStemAudioChain = async (stem: MultitrackStem, resumeForPlayback = false) => {
     const context = await getAudioContext(resumeForPlayback)
 
     let audio = stemAudioRefs.current[Number(stem.id)]
     if (!audio) {
-      audio = new Audio(normalizeApiMediaUrl(stem.url))
+      audio = new Audio()
       audio.preload = 'auto'
-      audio.crossOrigin = 'anonymous'
       stemAudioRefs.current[Number(stem.id)] = audio
+      void loadStemIntoMemory(Number(stem.id), normalizeApiMediaUrl(stem.url), audio)
 
       const handleProgress = () => updateStemBufferState(Number(stem.id), audio as HTMLAudioElement)
       audio.addEventListener('loadedmetadata', handleProgress)
@@ -1603,13 +1650,17 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       return { referenceTime: mixerPosition, maxDrift: 0, minBufferedAhead: 0, playing }
     }
 
-    const referenceTime = playing[0].currentTime
+    // La referencia sale solo de las pistas que de verdad están sonando (con datos y sin saltar):
+    // una pista trabada no debe arrastrar a las demás.
+    const healthy = playing.filter((audio) => audio.readyState >= 3 && !audio.seeking)
+    const referenceTime = medianPlaybackTime(healthy.length > 0 ? healthy : playing)
     let maxDrift = 0
     let minBufferedAhead = Number.POSITIVE_INFINITY
 
+    healthy.forEach((audio) => {
+      maxDrift = Math.max(maxDrift, Math.abs(audio.currentTime - referenceTime))
+    })
     playing.forEach((audio) => {
-      const drift = Math.abs(audio.currentTime - referenceTime)
-      maxDrift = Math.max(maxDrift, drift)
       minBufferedAhead = Math.min(minBufferedAhead, getBufferedAheadSeconds(audio))
     })
 
@@ -1623,13 +1674,16 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
   const alignPlayingStems = (referenceTime: number) => {
     if (isUsingAudioBufferRef.current) return
+    const now = Date.now()
     currentSongStems.forEach((stem) => {
       const audio = stemAudioRefs.current[Number(stem.id)]
-      if (!audio) return
+      if (!audio || audio.paused || audio.seeking || audio.readyState < 3) return
       const drift = Math.abs(audio.currentTime - referenceTime)
-      if (drift > DRIFT_THRESHOLD_SECONDS) {
-        audio.currentTime = referenceTime
-      }
+      if (drift <= DRIFT_THRESHOLD_SECONDS) return
+      // Una pista recién corregida necesita un momento para estabilizarse antes de volver a tocarla.
+      if (now - (stemLastResyncRef.current.get(audio) ?? 0) < DRIFT_RESYNC_COOLDOWN_MS) return
+      stemLastResyncRef.current.set(audio, now)
+      audio.currentTime = referenceTime
     })
   }
 
@@ -1805,6 +1859,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         }
       })
       stemAudioRefs.current = {}
+      releaseStemObjectUrls()
       stemMediaSourceRefs.current = {}
       stemGainRefs.current = {}
       stemAnalyserRefs.current = {}
@@ -1835,6 +1890,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       audio.src = ''
     })
     stemAudioRefs.current = {}
+    releaseStemObjectUrls()
     stemMediaSourceRefs.current = {}
     stemGainRefs.current = {}
     stemAnalyserRefs.current = {}
@@ -2611,6 +2667,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
           audio.src = ''
         })
         stemAudioRefs.current = {}
+        releaseStemObjectUrls()
         stemMediaSourceRefs.current = {}
         stemGainRefs.current = {}
         stemAnalyserRefs.current = {}
@@ -2942,6 +2999,19 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             : 'Ensayo individual desde biblioteca (sin navegación de setlist).'
         }
         className="module-panel--full"
+        actions={
+          practiceSongRecord && allowedSections.includes('canciones') ? (
+            <button
+              className="action-button ghost"
+              type="button"
+              onClick={() => handleStartEditSong(practiceSongRecord)}
+              disabled={uploadingMultitrackZip}
+              title="Cambiar datos, chart, letra o multipistas de esta canción"
+            >
+              Editar canción
+            </button>
+          ) : null
+        }
       >
         <div className="music-focus-panel">
           <div className="music-focus-header">
@@ -3895,7 +3965,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               />
             </Panel>
 
-            {showSongEditor ? (
+          </section>
+        )}
+        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
+        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
+        {/* Editor de canción: se abre desde Canciones y desde el ensayo. */}
+        {showSongEditor && allowedSections.includes('canciones') ? (
               <ModalPortal>
               <div className="modal-backdrop" onClick={handleCancelEditSong}>
                 <div className="modal" onClick={(event) => event.stopPropagation()}>
@@ -4140,10 +4215,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               </div>
               </ModalPortal>
             ) : null}
-          </section>
-        )}
-        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
-        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
         </ErrorBoundary>
 
         {fullScreenPdfUrl ? (
