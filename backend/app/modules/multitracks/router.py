@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import logging
 import os
@@ -5,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import uuid
 import wave
 import zipfile
@@ -150,38 +152,45 @@ def build_mix_url(song_id: int) -> str:
     return sign_path(f"/api/multitracks/songs/{song_id}/mix/file")
 
 
+# Nombres en español para las pistas más comunes. Va de lo más específico a lo más general
+# ("synth bass" antes que "bass") y se compara por palabras completas ("eg" no calza en "pegar").
+STEM_NAME_PATTERNS: list[tuple[str, str]] = [
+    (r"synth bass|bajo synth", "Bajo synth"),
+    (r"bass|bajo", "Bajo"),
+    (r"electric guitar|guitarra electrica|eg|egtr", "Guitarra eléctrica"),
+    (r"acoustic guitar|guitarra acustica|ag|agtr", "Guitarra acústica"),
+    (r"guitar|guitarra|gtr", "Guitarra"),
+    (r"electric piano|piano electrico|ep|rhodes|wurli", "Piano eléctrico"),
+    (r"piano", "Piano"),
+    (r"keys|keyboard|keyboards|teclado|teclados", "Teclado"),
+    (r"pads?|pad synth", "Pad"),
+    (r"synth|synths|sintetizador", "Sintetizador"),
+    (r"strings|cuerdas", "Cuerdas"),
+    (r"drums|drum|bateria", "Batería"),
+    (r"percussion|perc|percusion", "Percusión"),
+    (r"click|metronome|metronomo", "Click"),
+    (r"cues?", "Cues"),
+    (r"bgv|bgvs|vox|vocals|voces|coros", "Voces"),
+    (r"loops?", "Loop"),
+]
+
+
 def normalize_stem_name(filename: str) -> str:
     base_name = Path(filename).stem
     clean = re.sub(r"[_\-.]+", " ", base_name).strip()
-    lower = clean.lower()
+    plain = "".join(
+        char for char in unicodedata.normalize("NFKD", clean.lower()) if not unicodedata.combining(char)
+    )
+    words = re.sub(r"\(.*?\)", " ", plain)  # "Drums (Live)" → "drums"
 
-    known = {
-        "teclado": "Teclado",
-        "keys": "Teclado",
-        "keyboard": "Teclado",
-        "guitarra": "Guitarra",
-        "guitar": "Guitarra",
-        "bajo": "Bajo",
-        "bass": "Bajo",
-        "synth bass": "Synth Bass",
-        "drums": "Drums",
-        "bateria": "Drums",
-        "batería": "Drums",
-        "click": "Click",
-        "cues": "CUES",
-        "cue": "CUES",
-        "vox": "Voces",
-        "vocals": "Voces",
-    }
-
-    for key, label in known.items():
-        if key in lower:
-            suffix_match = re.search(r"(\d+)$", clean)
+    for pattern, label in STEM_NAME_PATTERNS:
+        if re.search(rf"\b(?:{pattern})\b", words):
+            suffix_match = re.search(r"(\d+)\s*$", words.strip())
             if suffix_match:
                 return f"{label} {suffix_match.group(1)}"
             return label
 
-    return clean.title() if clean else "Stem"
+    return clean.title() if clean else "Pista"
 
 
 def run_ffmpeg_command(args: list[str], detail: str) -> None:
@@ -543,6 +552,11 @@ def generate_and_store_song_mix(song_id: int) -> None:
             mix_stream.unlink()
 
 
+def guide_analysis_available() -> bool:
+    """La detección de secciones usa whisper, que es opcional (requirements-ml.txt)."""
+    return importlib.util.find_spec("whisper") is not None
+
+
 def run_priority_structure_analysis(song_id: int, guide_filename: str) -> None:
     guide_master = get_song_guide_master_path(song_id)
     if not guide_master.exists():
@@ -850,8 +864,18 @@ def upload_multitracks(
             except Exception as exc:
                 logger.warning("No se pudo analizar audio guía para song_id=%s: %s", song_id, exc)
 
-        if guide_filename:
+        analyze_guide = bool(guide_filename) and guide_analysis_available()
+        if analyze_guide:
             write_analysis_status(song_id, status="queued", sections_found=0, attempts=0, detail="En cola")
+        elif guide_filename:
+            # Sin el paquete de análisis (requirements-ml.txt) no se intenta; antes quedaba en "failed".
+            write_analysis_status(
+                song_id,
+                status="unavailable",
+                sections_found=0,
+                attempts=0,
+                detail="La detección automática de secciones no está instalada en este servidor",
+            )
         else:
             write_analysis_status(
                 song_id,
@@ -895,11 +919,11 @@ def upload_multitracks(
             for item in created:
                 db.refresh(item)
 
-        if guide_filename:
-            run_priority_structure_analysis(song_id, guide_filename)
-
         public_items = [stem_to_public(item) for item in created]
         background_tasks.add_task(run_post_upload_tasks, song_id)
+        # El análisis tarda minutos: corre después de responder, para que las pistas se puedan usar ya.
+        if analyze_guide and guide_filename:
+            background_tasks.add_task(run_priority_structure_analysis, song_id, guide_filename)
         return MultitrackUploadResponse(
             song_id=song_id,
             total_stems=len(public_items),

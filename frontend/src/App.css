@@ -2971,6 +2971,13 @@ nav button:hover {
   background: color-mix(in srgb, var(--primary) 8%, var(--surface-muted));
 }
 
+/* Reproducir / Pausar es el botón principal: al pasar el puntero no pierde su color (el texto es blanco). */
+.music-stems-mixer__transport-btn.music-stems-mixer__transport-btn--main:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--primary-dark), var(--primary));
+  border-color: transparent;
+  color: #fff;
+}
+
 .music-stems-mixer__icon-svg {
   width: 15px;
   height: 15px;
@@ -3034,6 +3041,13 @@ nav button:hover {
   line-height: 1.15;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  /* Siempre dos líneas de alto: un nombre largo (Electric Piano) no desalinea su fader. */
+  min-height: 2.3em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .music-stem-row__meta small {
@@ -6876,4 +6890,36 @@ textarea {
   margin: 0;
   color: var(--danger);
   font-size: 0.85rem;
+}
+
+/* Ensayo en el celular: las pistas van lado a lado como en una consola y se desliza de costado,
+   así los controles de reproducción quedan cerca en vez de debajo de 9 pistas apiladas. */
+@media (max-width: 720px) {
+  .music-stems-mixer__list {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 88px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    /* La Guía llega después que las demás: sin esto el navegador la deja oculta a la izquierda. */
+    overflow-anchor: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .music-stem-row {
+    min-height: 0;
+    padding: 0.6rem 0.35rem 0.7rem;
+  }
+
+  .music-stem-row:last-child {
+    border-right: none;
+  }
+
+  .music-stem-row__vu-fader {
+    height: 150px;
+  }
+
+  .music-stem-row__meta strong {
+    font-size: 0.7rem;
+  }
 }
