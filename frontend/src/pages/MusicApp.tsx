@@ -1046,6 +1046,8 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   }, [libraryPracticeSongId, songsById])
 
   const practiceSong = practiceMode === 'library' ? libraryPracticeSong : currentSong
+  // La canción completa (con todos sus datos) para abrir el editor desde el ensayo.
+  const practiceSongRecord = practiceSong ? (songs.data.find((song) => song.id === practiceSong.songId) ?? null) : null
   const currentSongMediaEmbed = getMediaEmbedUrl(practiceSong?.mediaUrl)
   const currentSongMediaLink = practiceSong?.mediaUrl?.trim() ?? ''
   const currentSongMediaProvider = getMediaProvider(practiceSong?.mediaUrl)
@@ -2942,6 +2944,19 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             : 'Ensayo individual desde biblioteca (sin navegación de setlist).'
         }
         className="module-panel--full"
+        actions={
+          practiceSongRecord && allowedSections.includes('canciones') ? (
+            <button
+              className="action-button ghost"
+              type="button"
+              onClick={() => handleStartEditSong(practiceSongRecord)}
+              disabled={uploadingMultitrackZip}
+              title="Cambiar datos, chart, letra o multipistas de esta canción"
+            >
+              Editar canción
+            </button>
+          ) : null
+        }
       >
         <div className="music-focus-panel">
           <div className="music-focus-header">
@@ -3895,7 +3910,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               />
             </Panel>
 
-            {showSongEditor ? (
+          </section>
+        )}
+        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
+        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
+        {/* Editor de canción: se abre desde Canciones y desde el ensayo. */}
+        {showSongEditor && allowedSections.includes('canciones') ? (
               <ModalPortal>
               <div className="modal-backdrop" onClick={handleCancelEditSong}>
                 <div className="modal" onClick={(event) => event.stopPropagation()}>
@@ -4140,10 +4160,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
               </div>
               </ModalPortal>
             ) : null}
-          </section>
-        )}
-        {allowedSections.includes('disponibilidad') && activeSection === 'disponibilidad' && <MusicAvailability />}
-        {allowedSections.includes('rol') && activeSection === 'rol' && <BandSchedulePlanner />}
         </ErrorBoundary>
 
         {fullScreenPdfUrl ? (
