@@ -55,14 +55,20 @@ canciones, setlists y usuarios coinciden con la base original.
 
 ## PDFs y multipistas
 
-Los archivos subidos viven en los volúmenes `pdfs_data` y `multitracks_data`, no en la base.
-`backup_db.sh` no los copia. Para respaldarlos:
+El mismo servicio `db-backup` copia cada día los archivos subidos (volúmenes `pdfs_data` y `multitracks_data`) a `archivos/pdfs` y `archivos/multipistas`, dentro de `BACKUP_HOST_DIR`.
+
+- Solo copia lo nuevo o lo que cambió; la primera vez copia todo, así que ocupa lo mismo que los originales.
+- Lo que se borra en la app pasa a `archivos/_borrados/<día>` y se conserva 30 días (`BACKUP_KEEP_DELETED_DAYS`).
+- Si un volumen aparece vacío y la copia no, la copia se conserva sin cambios y queda un aviso en el registro.
+- `BACKUP_FILES=0` en `.env` desactiva la copia de archivos.
+
+Para restaurarlos en los volúmenes, con el backend detenido:
 
 ```sh
-docker run --rm -v churchtools_pdfs_data:/data:ro -v "$PWD/backups":/out alpine \
-  tar czf /out/pdfs-$(date +%Y%m%d).tar.gz -C /data .
-docker run --rm -v churchtools_multitracks_data:/data:ro -v "$PWD/backups":/out alpine \
-  tar czf /out/multitracks-$(date +%Y%m%d).tar.gz -C /data .
+docker compose stop backend
+docker run --rm -v "$PWD/backups/archivos/multipistas":/in:ro -v churchtools_multitracks_data:/data alpine \
+  sh -c 'cp -a /in/. /data/ && chown -R 10001 /data'
+docker run --rm -v "$PWD/backups/archivos/pdfs":/in:ro -v churchtools_pdfs_data:/data alpine \
+  sh -c 'cp -a /in/. /data/ && chown -R 10001 /data'
+docker compose start backend
 ```
-
-Las multipistas pueden pesar varios GB; conviene respaldarlas con menos frecuencia que la base.
