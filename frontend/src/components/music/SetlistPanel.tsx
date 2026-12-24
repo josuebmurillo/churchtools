@@ -257,6 +257,12 @@ const SetlistPanel = ({
     await persistRepertoireOrder(nextOrder)
   }
 
+  // En pantallas táctiles no se puede arrastrar: subir y bajar hacen lo mismo.
+  const moveItem = (itemId: number, targetIndex: number) => {
+    const nextOrder = buildReorderedIds(itemId, targetIndex)
+    if (nextOrder) void persistRepertoireOrder(nextOrder)
+  }
+
   const handleDragOverSetlistEnd = (event: DragEvent<HTMLElement>) => {
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
@@ -459,7 +465,7 @@ const SetlistPanel = ({
 
           <div className="music-setlist-table">
             <div className="music-setlist-table-header">
-              <p>Arrastra canciones para reordenar el setlist.</p>
+              <p>Ordena las canciones con ↑ ↓ o arrastrándolas.</p>
               <button
                 className="action-button ghost"
                 type="button"
@@ -509,6 +515,24 @@ const SetlistPanel = ({
                         <span>Tonalidad: {item.key} · BPM: {item.bpm}</span>
                       </div>
                       <div className="music-setlist-item-actions">
+                      <button
+                        className="action-button ghost"
+                        type="button"
+                        aria-label={`Subir ${item.name}`}
+                        disabled={index === 0 || savingSetlistOrder}
+                        onClick={() => moveItem(item.id, index - 1)}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="action-button ghost"
+                        type="button"
+                        aria-label={`Bajar ${item.name}`}
+                        disabled={index === setlistEditorItems.length - 1 || savingSetlistOrder}
+                        onClick={() => moveItem(item.id, index + 1)}
+                      >
+                        ↓
+                      </button>
                         {item.pdf ? (
                           <button
                             className="action-button ghost music-link-button"

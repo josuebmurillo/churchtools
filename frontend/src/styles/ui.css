@@ -257,3 +257,29 @@
   display: grid;
   gap: 6px;
 }
+
+/* Setlist: el nombre se lee completo y, si la fila es angosta, los botones bajan a otra línea. */
+.music-setlist-item-main strong {
+  white-space: normal;
+}
+
+@media (max-width: 1200px) {
+  .music-setlist-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .music-setlist-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .music-setlist-drag-handle,
+  .music-setlist-drop-end {
+    display: none;
+  }
+
+  .music-setlist-item-actions {
+    grid-column: 1 / -1;
+  }
+}

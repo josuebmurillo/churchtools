@@ -60,6 +60,34 @@ describe('General de músicos', () => {
 })
 
 describe('Setlist', () => {
+  it('sube y baja canciones con botones (en el celular no se puede arrastrar)', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({}))
+    vi.stubGlobal('fetch', fetchMock)
+    const selected = card(2, '2026-12-27')
+    const onOrderChange = vi.fn()
+    const row = (id: number, name: string) => ({ id, songId: id, order: id, name, key: 'G', bpm: 70, pdf: '', mediaUrl: '', lyrics: '' })
+    render(
+      <SetlistPanel
+        rehearsalCards={[selected]}
+        upcomingRehearsalCards={[selected]}
+        pastRehearsalCards={[]}
+        selectedRehearsal={selected}
+        setlistEditorItems={[row(1, 'Digno'), row(2, 'Océanos')]}
+        songs={source(SONGS)}
+        songsById={new Map(SONGS.map((song) => [song.id, song]))}
+        repertoireSongs={source([] as RepertoireSong[])}
+        todayKey="2026-12-24"
+        onSelectEvent={vi.fn()}
+        onOrderChange={onOrderChange}
+        onStatus={vi.fn()}
+      />
+    )
+    expect((screen.getByRole('button', { name: 'Subir Digno' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar Digno' }))
+    expect(onOrderChange).toHaveBeenCalledWith([2, 1])
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ repertoire_id: 200, ordered_item_ids: [2, 1] })
+  })
+
   it('elige una canción de un repertorio reciente y la agrega al culto', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json({ id: 9 }))
     vi.stubGlobal('fetch', fetchMock)
