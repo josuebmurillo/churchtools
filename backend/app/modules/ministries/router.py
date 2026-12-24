@@ -6,6 +6,7 @@ from sqlalchemy import Column, Integer, String, func
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -52,7 +53,7 @@ def init_db():
 
 
 class MinistryCreate(BaseModel):
-    name: str
+    name: Name
     description: Optional[str] = None
     parent_id: Optional[int] = None
 
@@ -63,7 +64,7 @@ class Ministry(MinistryCreate):
 
 
 class TeamCreate(BaseModel):
-    name: str
+    name: Name
     ministry_id: Optional[int] = None
     description: Optional[str] = None
 
@@ -74,7 +75,7 @@ class Team(TeamCreate):
 
 
 class TeamRoleCreate(BaseModel):
-    name: str
+    name: Name
     level: Optional[int] = None
     ministry_id: int
 
@@ -88,7 +89,7 @@ class TeamMemberCreate(BaseModel):
     person_id: int
     team_id: int
     role_id: Optional[int] = None
-    fecha_ingreso: Optional[str] = None
+    fecha_ingreso: OptionalIsoDate = None
     estado: Optional[str] = None
 
 

@@ -6,9 +6,9 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Optional
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Boolean, Column, Integer, String, func
@@ -336,7 +336,7 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserModel:
         user_id = payload.get("sub")
         if not user_id:
             raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.")
-    except JWTError as exc:
+    except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.") from exc
     with SessionLocal() as db:
         user = db.get(UserModel, int(user_id))
@@ -1082,7 +1082,7 @@ def permission_names_from_authorization(authorization: str) -> set[str]:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id = payload.get("sub")
-    except JWTError as exc:
+    except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail="Inicia sesión para continuar.") from exc
     if not user_id:
         raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")

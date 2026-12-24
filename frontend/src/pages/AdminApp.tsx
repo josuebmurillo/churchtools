@@ -1088,15 +1088,11 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     if (!calendarReservationForm.id && !calendarEventForm.id) return false
     setActionStatus(null)
     try {
-      if (calendarReservationForm.id) {
-        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), {
-          method: 'DELETE',
-        })
-      }
       if (calendarEventForm.id) {
-        await fetchJson(buildUrl('events', `/events/${calendarEventForm.id}`), {
-          method: 'DELETE',
-        })
+        // El servidor libera también su reserva, sus turnos y su banda.
+        await fetchJson(buildUrl('events', `/events/${calendarEventForm.id}`), { method: 'DELETE' })
+      } else {
+        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), { method: 'DELETE' })
       }
       handleCalendarCombinedClear()
       events.refresh()

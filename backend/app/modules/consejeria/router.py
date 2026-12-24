@@ -7,6 +7,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import IsoDate
 from app.modules.security.router import get_current_user
 
 router = APIRouter()
@@ -34,7 +35,7 @@ def init_db():
 class ConsejeriaCreate(BaseModel):
     solicitante_person_id: int
     consejero_person_id: Optional[int] = None
-    fecha: str
+    fecha: IsoDate
     motivo: str
     observaciones: Optional[str] = None
     estado: Optional[str] = None

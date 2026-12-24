@@ -4,6 +4,7 @@ from sqlalchemy import Column, Integer, String, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import IsoDate
 
 router = APIRouter()
 
@@ -30,14 +31,14 @@ class ParticipationSnapshotModel(Base):
 
 
 class AttendanceSnapshotCreate(BaseModel):
-    fecha: str
+    fecha: IsoDate
     event_id: int | None = None
     total_visitantes: int = 0
     total_servidores: int = 0
 
 
 class ParticipationSnapshotCreate(BaseModel):
-    fecha: str
+    fecha: IsoDate
     event_id: int | None = None
     total_activos: int
     total_voluntarios: int

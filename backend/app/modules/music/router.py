@@ -375,6 +375,10 @@ def delete_song(song_id: int):
 
         db.delete(song)
         db.commit()
+        # Sus multipistas se van con ella: ocupan decenas de MB y ya nadie podría abrirlas.
+        from app.modules.multitracks.router import remove_song_stems
+
+        remove_song_stems(song_id)
         return {
             "deleted": True,
             "id": song_id,

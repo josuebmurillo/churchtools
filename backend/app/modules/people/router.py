@@ -6,6 +6,7 @@ from sqlalchemy import Column, ForeignKey, Integer, String, UniqueConstraint, fu
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -85,10 +86,10 @@ def init_db():
 
 
 class PersonBase(BaseModel):
-    name: str
+    name: Name
     email: Optional[str] = None
     phone: Optional[str] = None
-    birth_date: Optional[str] = None
+    birth_date: OptionalIsoDate = None
     status: Optional[str] = None
     gender: Optional[str] = None
     marital_status: Optional[str] = None
@@ -105,7 +106,7 @@ class Person(PersonBase):
 
 class MembershipCreate(BaseModel):
     person_id: int
-    fecha_ingreso: Optional[str] = None
+    fecha_ingreso: OptionalIsoDate = None
     estado: Optional[str] = None
 
 
@@ -126,10 +127,10 @@ class Attendance(AttendanceCreate):
 
 
 class VisitorCreate(BaseModel):
-    nombre: str
+    nombre: Name
     telefono: Optional[str] = None
     email: Optional[str] = None
-    fecha_primera_visita: Optional[str] = None
+    fecha_primera_visita: OptionalIsoDate = None
     notas: Optional[str] = None
 
 
@@ -140,7 +141,7 @@ class Visitor(VisitorCreate):
 
 class VisitorFollowupCreate(BaseModel):
     visitor_id: int
-    fecha: Optional[str] = None
+    fecha: OptionalIsoDate = None
     estado: Optional[str] = None
     responsable_person_id: Optional[int] = None
     notas: Optional[str] = None
@@ -152,7 +153,7 @@ class VisitorFollowup(VisitorFollowupCreate):
 
 
 class DiscipleshipCourseCreate(BaseModel):
-    name: str
+    name: Name
     description: Optional[str] = None
     level: Optional[str] = None
 
@@ -165,7 +166,7 @@ class DiscipleshipCourse(DiscipleshipCourseCreate):
 class PersonDiscipleshipCreate(BaseModel):
     person_id: int
     course_id: int
-    completed_on: Optional[str] = None
+    completed_on: OptionalIsoDate = None
     status: Optional[str] = None
     notes: Optional[str] = None
 
@@ -234,6 +235,44 @@ def update_person(person_id: int, payload: PersonCreate):
         return person
 
 
+def person_links(db, person_id: int) -> list[str]:
+    """Dónde se usa la ficha en otros módulos: borrarla dejaría esos datos sin persona."""
+    from app.modules.calendar.router import ReservationModel
+    from app.modules.consejeria.router import ConsejeriaModel
+    from app.modules.events.router import EventAssignmentModel, EventScheduleModel
+    from app.modules.groups.router import SmallGroupMemberModel, SmallGroupModel
+    from app.modules.ministries.router import TeamMemberModel
+    from app.modules.music.bands import BandAssignmentModel
+    from app.modules.security.router import UserModel
+    from app.modules.volunteers.router import ShiftAssignmentModel
+
+    places = (
+        ("un equipo", (TeamMemberModel.person_id,)),
+        ("una consejería", (ConsejeriaModel.solicitante_person_id, ConsejeriaModel.consejero_person_id)),
+        ("un turno", (ShiftAssignmentModel.person_id,)),
+        ("un rol de músicos", (BandAssignmentModel.person_id,)),
+        ("un grupo", (SmallGroupMemberModel.person_id, SmallGroupModel.leader_person_id)),
+        ("un evento como responsable", (EventAssignmentModel.responsable_person_id,)),
+        ("un cronograma", (EventScheduleModel.encargado_person_id,)),
+        ("una reserva", (ReservationModel.responsable_person_id,)),
+        ("una cuenta de acceso", (UserModel.person_id,)),
+    )
+    return [
+        place
+        for place, columns in places
+        if any(db.query(column).filter(column == person_id).first() for column in columns)
+    ]
+
+
+def forget_person(db, person_id: int) -> None:
+    """Datos que solo tienen sentido con la persona: se van con ella."""
+    from app.modules.events.router import EventGuestModel, EventRsvpModel
+    from app.modules.music.bands import MusicianModel, MusicianUnavailabilityModel
+
+    for model in (EventGuestModel, EventRsvpModel, MusicianModel, MusicianUnavailabilityModel):
+        db.query(model).filter_by(person_id=person_id).delete()
+
+
 @router.delete("/people/{person_id}")
 def delete_person(person_id: int):
     with SessionLocal() as db:
@@ -249,6 +288,14 @@ def delete_person(person_id: int):
                 status_code=400,
                 detail="Esa persona tiene registros asociados. Márcala como inactiva en lugar de eliminarla.",
             )
+        blocked_by = person_links(db, person_id)
+        if blocked_by:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Esa persona está en {', '.join(blocked_by)}. "
+                "Quítala de ahí o márcala como inactiva en lugar de eliminarla.",
+            )
+        forget_person(db, person_id)
         db.delete(person)
         db.commit()
         return {"deleted": True, "id": person_id}

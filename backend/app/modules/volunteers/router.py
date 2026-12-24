@@ -6,6 +6,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -42,7 +43,7 @@ def init_db():
 
 
 class VolunteerRoleCreate(BaseModel):
-    name: str
+    name: Name
     description: Optional[str] = None
 
 
@@ -54,8 +55,8 @@ class VolunteerRole(VolunteerRoleCreate):
 class ShiftCreate(BaseModel):
     event_id: int
     role_id: int
-    inicio: Optional[str] = None
-    fin: Optional[str] = None
+    inicio: OptionalIsoDate = None
+    fin: OptionalIsoDate = None
 
 
 class Shift(ShiftCreate):
@@ -75,6 +76,13 @@ class ShiftAssignment(ShiftAssignmentCreate):
 
 
 SHIFT_ASSIGNMENT_STATES = {"pendiente", "confirmado", "cancelado"}
+
+
+def ensure_event_exists(db, event_id: int) -> None:
+    from app.modules.events.router import EventModel
+
+    if not db.get(EventModel, event_id):
+        raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
 
 
 def shifts_overlap(first: ShiftModel, second: ShiftModel) -> bool:
@@ -175,6 +183,7 @@ def create_shift(payload: ShiftCreate):
             raise HTTPException(status_code=404, detail="Ese rol no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
             raise HTTPException(status_code=400, detail="El turno debe empezar antes de terminar.")
+        ensure_event_exists(db, payload.event_id)
         shift = ShiftModel(**payload.dict())
         db.add(shift)
         db.commit()
@@ -202,8 +211,13 @@ def update_shift(shift_id: int, payload: ShiftCreate):
             raise HTTPException(status_code=404, detail="Ese rol no existe.")
         if payload.inicio and payload.fin and payload.inicio >= payload.fin:
             raise HTTPException(status_code=400, detail="El turno debe empezar antes de terminar.")
+        ensure_event_exists(db, payload.event_id)
         for key, value in payload.dict().items():
             setattr(shift, key, value)
+        # Con el horario nuevo, quien ya está asignado no puede quedar en dos turnos a la vez.
+        for assignment in db.query(ShiftAssignmentModel).filter_by(shift_id=shift_id).all():
+            if assignment.estado != "cancelado":
+                ensure_no_overlap(db, shift, assignment.person_id, ignore_assignment_id=assignment.id)
         db.commit()
         db.refresh(shift)
         return shift

@@ -27,7 +27,7 @@ from .guide_analyzer import analyze_guide_audio
 from .guide_detector import detect_guide_audio_file, filter_stem_audio_files
 from .structure_exporter import export_structure_json
 from .whisper_transcriber import transcription_available
-from .zip_handler import extract_zip_archive, list_audio_files_in_directory
+from .zip_handler import ZipTooLargeError, extract_zip_archive, list_audio_files_in_directory
 
 router = APIRouter()
 
@@ -1168,7 +1168,11 @@ def process_multitrack_upload(song_id: int, staging_dir: Path) -> None:
         for master_path in new_masters:
             delete_master_and_stream(master_path)
         detail = (
-            exc.detail if isinstance(exc, HTTPException) else "No se pudieron preparar las pistas del ZIP."
+            exc.detail
+            if isinstance(exc, HTTPException)
+            else str(exc)
+            if isinstance(exc, ZipTooLargeError)
+            else "No se pudieron preparar las pistas del ZIP."
         )
         write_upload_status(song_id, "failed", detail=str(detail))
         return

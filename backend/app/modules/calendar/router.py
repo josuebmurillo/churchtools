@@ -6,6 +6,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -37,7 +38,7 @@ def init_db():
 
 
 class FacilityCreate(BaseModel):
-    name: str
+    name: Name
     location: Optional[str] = None
     capacity: Optional[int] = None
 
@@ -50,8 +51,8 @@ class Facility(FacilityCreate):
 class ReservationCreate(BaseModel):
     facility_id: int
     event_id: Optional[int] = None
-    inicio: Optional[str] = None
-    fin: Optional[str] = None
+    inicio: OptionalIsoDate = None
+    fin: OptionalIsoDate = None
     responsable_person_id: Optional[int] = None
     estado: Optional[str] = None
 

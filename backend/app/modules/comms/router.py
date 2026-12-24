@@ -7,6 +7,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import OptionalIsoDate
 from app.modules.security.router import get_current_user
 
 router = APIRouter()
@@ -47,7 +48,7 @@ class AnnouncementCreate(BaseModel):
     audience: str
     ministry_id: Optional[int] = None
     team_id: Optional[int] = None
-    published_at: Optional[str] = None
+    published_at: OptionalIsoDate = None
 
 
 class Announcement(AnnouncementCreate):
@@ -61,7 +62,7 @@ class NotificationCreate(BaseModel):
     audience: str
     ministry_id: Optional[int] = None
     team_id: Optional[int] = None
-    sent_at: Optional[str] = None
+    sent_at: OptionalIsoDate = None
 
 
 class Notification(NotificationCreate):
