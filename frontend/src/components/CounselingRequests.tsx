@@ -68,7 +68,7 @@ const CounselingRequests = () => {
           type="button"
           className="primary"
           disabled={pending}
-          title={pending ? 'Ya tienes una solicitud esperando respuesta' : undefined}
+          aria-describedby={pending ? 'consejeria-en-espera' : undefined}
           onClick={() => {
             setForm({ motivo: '', preferencia: '' })
             setFormError('')
@@ -79,6 +79,11 @@ const CounselingRequests = () => {
         </button>
       </header>
 
+      {pending && !flash && (
+        <p className="notice" id="consejeria-en-espera">
+          Ya tienes una solicitud en espera. Cuando te asignen a alguien podrás pedir otra.
+        </p>
+      )}
       {flash && (
         <p className="notice notice--success" role="status">
           {flash}

@@ -9,11 +9,15 @@ import {
   type MyAgenda as MyAgendaData,
   type RsvpStatus,
 } from '../services/agenda'
+import { splitAgenda } from '../utils/agenda'
 import { dateKeyOf, formatShortDate, relativeDayLabel, timeOf, toLocalDateKey } from '../utils/calendar'
 
 const RSVP_ORDER: RsvpStatus[] = ['confirmado', 'tal_vez', 'no_asiste']
 
 type Tab = 'pendientes' | 'proximos' | 'pasados'
+
+// Los eventos de toda la iglesia son muchos (cultos cada semana): se muestran los más cercanos.
+const GENERAL_PREVIEW = 3
 
 const AgendaCard = ({
   event,
@@ -169,6 +173,7 @@ const MyAgenda = () => {
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('pendientes')
   const [flash, setFlash] = useState('')
+  const [showAllGeneral, setShowAllGeneral] = useState(false)
   const todayKey = toLocalDateKey(new Date())
 
   const load = useCallback(async () => {
@@ -242,6 +247,22 @@ const MyAgenda = () => {
   }
 
   const list = tab === 'pendientes' ? pending : tab === 'proximos' ? (data?.upcoming ?? []) : (data?.past ?? [])
+  const { mine, general } = splitAgenda(list)
+  // Sin eventos propios no hay de qué separarlos: se muestra la lista completa.
+  const visibleGeneral = showAllGeneral || !mine.length ? general : general.slice(0, GENERAL_PREVIEW)
+  const renderCards = (items: AgendaEvent[]) => (
+    <ul className="agenda-list">
+      {items.map((event) => (
+        <AgendaCard
+          key={`${tab}-${event.id}`}
+          event={event}
+          todayKey={todayKey}
+          readOnly={tab === 'pasados'}
+          onAnswer={handleAnswer}
+        />
+      ))}
+    </ul>
+  )
   const emptyText =
     tab === 'pendientes'
       ? 'Todo respondido. ¡Gracias!'
@@ -293,7 +314,10 @@ const MyAgenda = () => {
             role="tab"
             aria-selected={tab === key}
             className={tab === key ? 'is-active' : ''}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key)
+              setShowAllGeneral(false)
+            }}
           >
             {label}
           </button>
@@ -309,17 +333,33 @@ const MyAgenda = () => {
       {list.length === 0 ? (
         <div className="summary-empty">{emptyText}</div>
       ) : (
-        <ul className="agenda-list">
-          {list.map((event) => (
-            <AgendaCard
-              key={`${tab}-${event.id}`}
-              event={event}
-              todayKey={todayKey}
-              readOnly={tab === 'pasados'}
-              onAnswer={handleAnswer}
-            />
-          ))}
-        </ul>
+        <>
+          {mine.length > 0 && (
+            <div className="agenda-group">
+              <h3>
+                Para ti <small>{mine.length}</small>
+              </h3>
+              {renderCards(mine)}
+            </div>
+          )}
+          {general.length > 0 && (
+            <div className="agenda-group">
+              <h3>
+                Para toda la iglesia <small>{general.length}</small>
+              </h3>
+              {renderCards(visibleGeneral)}
+              {visibleGeneral.length < general.length && (
+                <button
+                  type="button"
+                  className="action-button ghost agenda-group__more"
+                  onClick={() => setShowAllGeneral(true)}
+                >
+                  Ver {general.length - visibleGeneral.length} más
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   )
