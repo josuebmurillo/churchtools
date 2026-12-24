@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.db import engine
-from app.core.migrations import has_tables, run_migrations
+from app.core.migrations import current_revision, has_tables, run_migrations
 from app.core.permissions import module_guard
 from app.modules.calendar import router as calendar
 from app.modules.comms import router as comms
@@ -50,11 +50,15 @@ MODULES = {
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Base nueva: los módulos crean las tablas y Alembic la marca en la última versión.
-    # Base existente: se aplican las migraciones pendientes (ver app/core/migrations.py).
+    # Base con versión: las migraciones van antes, porque los módulos ya consultan las columnas nuevas.
+    # Base anterior a Alembic: los módulos completan sus tablas y después se migra.
     fresh = not has_tables(engine)
+    if not fresh and current_revision(engine) is not None:
+        run_migrations(engine, fresh=False)
     for module in MODULES.values():
         module.init_db()
     run_migrations(engine, fresh=fresh)
+    music.tidy_setlists()
     yield
 
 

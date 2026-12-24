@@ -68,6 +68,10 @@ class RepertoireSongModel(Base):
 def init_db():
     Base.metadata.create_all(bind=engine)
     ensure_song_columns()
+
+
+def tidy_setlists():
+    """Un setlist por culto y sin huecos en el orden. Corre al arrancar, con el esquema ya al día."""
     with SessionLocal() as db:
         reconcile_repertoires_with_events(db)
         deduplicate_all_repertoires(db)
