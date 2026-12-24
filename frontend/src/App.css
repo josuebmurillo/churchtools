@@ -4641,6 +4641,14 @@ nav button:focus-visible {
   transform: translateY(-1px);
 }
 
+.primary:disabled {
+  background: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
 /* ── Notice error: borde más visible ─────────────────────────── */
 /* Va después de la regla "glass" de .notice, que si no la pintaba gris. */
 .notice.notice--error {
@@ -5126,6 +5134,31 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* Mismo ancho en todas las secciones, sin depender de cuánto texto tengan. */
+  width: 100%;
+  max-width: 1100px;
+  min-width: 0;
+  margin-inline: auto;
+}
+
+.agenda-group {
+  display: grid;
+  gap: 10px;
+}
+
+.agenda-group h3 {
+  margin: 4px 0 0;
+  font-size: 1rem;
+}
+
+.agenda-group h3 small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.agenda-group__more {
+  justify-self: start;
 }
 
 .agenda-header {
@@ -5353,6 +5386,17 @@ textarea {
 }
 
 @media (max-width: 600px) {
+  .agenda-tabs {
+    width: 100%;
+    gap: 2px;
+  }
+
+  .agenda-tabs button {
+    flex: 1 1 auto;
+    padding: 8px 6px;
+    font-size: 0.85rem;
+  }
+
   .agenda-header {
     flex-direction: column;
   }
