@@ -1,11 +1,13 @@
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.modules.security.router import get_current_user
 
 router = APIRouter()
 
@@ -206,3 +208,108 @@ def delete_notification(notification_id: int):
         db.delete(notification)
         db.commit()
         return {"deleted": True, "id": notification_id}
+
+
+# ---------------------------------------------------------------------------
+# Desde la app de Voluntarios
+# ---------------------------------------------------------------------------
+# Cada persona ve los comunicados que le tocan, y quien lidera un equipo publica para su equipo sin
+# entrar a Administración (ver ministries/leadership.py). Son rutas personales: piden sesión, no
+# admin:comunicados (app/core/permissions.py, SESSION_ONLY_PATHS).
+
+
+class TeamAnnouncementPayload(BaseModel):
+    team_id: int
+    title: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=1, max_length=2000)
+
+
+def _person_id(user) -> Optional[int]:
+    from app.modules.events.router import person_for_user
+
+    return person_for_user(user)
+
+
+def _announcement_item(item: AnnouncementModel, team_names: dict[int, str], led: set[int]) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "content": item.content,
+        "audience": item.audience,
+        "team_id": item.team_id,
+        "team_name": team_names.get(item.team_id) if item.team_id else None,
+        "published_at": item.published_at,
+        "can_delete": item.audience == "team" and item.team_id in led,
+    }
+
+
+@router.get("/my-announcements")
+def my_announcements(current_user=Depends(get_current_user)):
+    """Comunicados para la persona: los generales y los de sus equipos y ministerios."""
+    from app.modules.ministries.leadership import person_teams
+
+    person_id = _person_id(current_user)
+    with SessionLocal() as db:
+        teams = person_teams(db, person_id) if person_id else []
+        team_ids = {team["team_id"] for team in teams}
+        ministry_ids = {team["ministry_id"] for team in teams if team["ministry_id"]}
+        led = {team["team_id"] for team in teams if team["leads"]}
+        names = {team["team_id"]: team["team_name"] for team in teams}
+
+        def mine(item: AnnouncementModel) -> bool:
+            if item.audience in ("all", "members"):
+                return True
+            if item.audience == "volunteers":
+                return bool(team_ids)
+            if item.audience == "leaders":
+                return bool(led)
+            if item.audience == "ministry":
+                return item.ministry_id in ministry_ids
+            if item.audience == "team":
+                return item.team_id in team_ids
+            return False
+
+        items = [a for a in db.query(AnnouncementModel).all() if mine(a)]
+    items.sort(key=lambda a: (a.published_at or "", a.id), reverse=True)
+    return [_announcement_item(item, names, led) for item in items[:50]]
+
+
+@router.post("/my-teams/announcements")
+def create_team_announcement(payload: TeamAnnouncementPayload, current_user=Depends(get_current_user)):
+    from app.modules.ministries.leadership import person_teams
+
+    person_id = _person_id(current_user)
+    with SessionLocal() as db:
+        teams = person_teams(db, person_id) if person_id else []
+        led = {team["team_id"]: team["team_name"] for team in teams if team["leads"]}
+        if payload.team_id not in led:
+            raise HTTPException(status_code=403, detail="Solo puedes publicar para los equipos que lideras.")
+        announcement = AnnouncementModel(
+            title=payload.title.strip(),
+            content=payload.content.strip(),
+            audience="team",
+            team_id=payload.team_id,
+            published_at=datetime.now(timezone(timedelta(hours=-6))).isoformat(timespec="seconds"),
+        )
+        db.add(announcement)
+        db.commit()
+        db.refresh(announcement)
+        return _announcement_item(announcement, led, set(led))
+
+
+@router.delete("/my-teams/announcements/{announcement_id}")
+def delete_team_announcement(announcement_id: int, current_user=Depends(get_current_user)):
+    from app.modules.ministries.leadership import led_team_ids
+
+    person_id = _person_id(current_user)
+    with SessionLocal() as db:
+        announcement = db.get(AnnouncementModel, announcement_id)
+        if not announcement:
+            raise HTTPException(status_code=404, detail="Ese comunicado ya no existe.")
+        if announcement.audience != "team" or announcement.team_id not in led_team_ids(db, person_id):
+            raise HTTPException(
+                status_code=403, detail="Solo puedes borrar comunicados de los equipos que lideras."
+            )
+        db.delete(announcement)
+        db.commit()
+    return {"deleted": True, "id": announcement_id}

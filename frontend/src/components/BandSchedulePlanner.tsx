@@ -1,10 +1,9 @@
 // Crear rol (app de músicos, solo con music:rol): arma el rol mensual de bandas. La sugerencia
 // reparte los puestos de cada culto entre los músicos disponibles; se ajusta puesto por puesto
-// y se guarda. En "Integrantes" se define quién toca qué.
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+// y se guarda. En "Integrantes" se marca qué toca cada persona del ministerio de alabanza.
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Panel from './Panel'
 import { buildUrl, fetchJson, postJson } from '../services/api'
-import type { Person } from '../types'
 import { timeOf, toLocalDateKey } from '../utils/calendar'
 import {
   availabilityForDay,
@@ -34,12 +33,6 @@ const sendJson = <T,>(path: string, method: 'PUT' | 'DELETE', payload?: unknown)
     headers: payload ? { 'Content-Type': 'application/json' } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
   })
-
-const normalize = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
 
 const DAY_FORMAT = new Intl.DateTimeFormat('es', { weekday: 'short', day: 'numeric', month: 'short' })
 const dayLabel = (date: string) => {
@@ -572,49 +565,44 @@ const BandCard = ({
   )
 }
 
+type BandSource = {
+  ministry_id: number | null
+  ministry_name: string | null
+  automatic: boolean
+  teams: string[]
+  ministries: { id: number; name: string }[]
+}
+
 type MusiciansEditorProps = {
   musicians: Musician[]
   positions: BandPosition[]
   onChange: (musicians: Musician[]) => void
 }
 
+// Los integrantes salen de los equipos del ministerio de alabanza (Administración → Ministerios):
+// aquí solo se eligen los instrumentos de cada uno y si está activo para el rol.
 const MusiciansEditor = ({ musicians, positions, onChange }: MusiciansEditorProps) => {
   const instruments = positions.map((position) => position.instrument)
-  const [people, setPeople] = useState<Person[]>([])
-  const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<Person | null>(null)
-  const [pickedInstruments, setPickedInstruments] = useState<string[]>([])
+  const [source, setSource] = useState<BandSource | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [changingSource, setChangingSource] = useState(false)
 
   useEffect(() => {
-    fetchJson<Person[]>(buildUrl('people', '/people'))
-      .then(setPeople)
-      .catch(() => setError('No se pudo cargar la lista de personas.'))
+    fetchJson<BandSource>(url('/musicians/source'))
+      .then(setSource)
+      .catch(() => setError('No se pudo saber de qué ministerio salen los integrantes.'))
   }, [])
-
-  const inTeam = new Set(musicians.map((musician) => musician.person_id))
-  const matches =
-    query.trim().length < 2
-      ? []
-      : people
-          .filter((person) => !inTeam.has(person.id) && normalize(person.name).includes(normalize(query.trim())))
-          .slice(0, 8)
 
   const replace = (updated: Musician) => onChange(musicians.map((item) => (item.id === updated.id ? updated : item)))
 
   const save = async (musician: Musician, changes: Partial<Musician>) => {
     const next = { ...musician, ...changes }
-    if (next.instruments.length === 0) {
-      setError(`${musician.name} tiene que tocar al menos un instrumento. Para sacarle del equipo, usa Quitar.`)
-      return
-    }
     setBusyId(musician.id)
     setError(null)
     try {
       replace(
-        await sendJson<Musician>(`/musicians/${musician.id}`, 'PUT', {
-          person_id: next.person_id,
+        await sendJson<Musician>(`/musicians/${musician.person_id}`, 'PUT', {
           instruments: next.instruments,
           active: next.active,
         })
@@ -626,102 +614,81 @@ const MusiciansEditor = ({ musicians, positions, onChange }: MusiciansEditorProp
     }
   }
 
-  const remove = async (musician: Musician) => {
-    if (!window.confirm(`¿Quitar a ${musician.name} del equipo de alabanza? Sus puestos ya guardados se conservan.`)) return
-    setBusyId(musician.id)
-    try {
-      await sendJson(`/musicians/${musician.id}`, 'DELETE')
-      onChange(musicians.filter((item) => item.id !== musician.id))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo quitar.')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const add = async (submit: FormEvent) => {
-    submit.preventDefault()
-    if (!picked || pickedInstruments.length === 0) return
+  const chooseMinistry = async (ministryId: number) => {
+    setChangingSource(true)
     setError(null)
     try {
-      const created = (await postJson(url('/musicians'), {
-        person_id: picked.id,
-        instruments: pickedInstruments,
-        active: true,
-      })) as Musician
-      onChange([...musicians, created].sort((a, b) => a.name.localeCompare(b.name, 'es')))
-      setPicked(null)
-      setQuery('')
-      setPickedInstruments([])
+      setSource(await sendJson<BandSource>('/musicians/source', 'PUT', { ministry_id: ministryId }))
+      onChange(await fetchJson<Musician[]>(url('/musicians')))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo agregar.')
+      setError(err instanceof Error ? err.message : 'No se pudo cambiar el ministerio.')
+    } finally {
+      setChangingSource(false)
     }
   }
 
   const toggle = (list: string[], value: string) =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
 
+  const withoutInstruments = musicians.filter((musician) => musician.active && musician.instruments.length === 0).length
+
   return (
     <div className="musicians-editor">
       {error && <div className="notice notice--error" role="alert">{error}</div>}
 
-      <form className="musicians-add" onSubmit={add}>
-        <h4>Agregar al equipo</h4>
-        {picked ? (
-          <div className="musicians-add__picked">
-            <strong>{picked.name}</strong>
-            <button type="button" className="action-button ghost" onClick={() => setPicked(null)}>
-              Cambiar
-            </button>
-          </div>
-        ) : (
-          <div className="musicians-add__search">
-            <input
+      <section className="musicians-source" aria-label="De dónde salen los integrantes">
+        {source?.ministry_name ? (
+          <p>
+            Los integrantes son las personas del ministerio <strong>{source.ministry_name}</strong>
+            {source.teams.length > 0 ? ` (equipos: ${source.teams.join(', ')})` : ''}
+            {source.automatic ? ', detectado por su nombre' : ''}. Para sumar o quitar a alguien, hazlo en
+            Administración → Ministerios → {source.ministry_name} → Equipos.
+          </p>
+        ) : source ? (
+          <p>
+            No encontré un ministerio de alabanza. Elige cuál es: sus equipos serán los integrantes de la banda.
+          </p>
+        ) : null}
+        {source && source.ministries.length > 0 && (
+          <label className="field musicians-source__pick">
+            {source.ministry_name ? 'Cambiar ministerio' : 'Ministerio de alabanza'}
+            <select
               className="input"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Busca a la persona por nombre"
-              aria-label="Buscar persona para agregar al equipo"
-            />
-            {matches.length > 0 && (
-              <ul className="musicians-add__results">
-                {matches.map((person) => (
-                  <li key={person.id}>
-                    <button type="button" onClick={() => setPicked(person)}>
-                      {person.name}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+              value={source.ministry_id ?? ''}
+              disabled={changingSource}
+              onChange={(event) => void chooseMinistry(Number(event.target.value))}
+            >
+              {!source.ministry_id && <option value="">Elige un ministerio</option>}
+              {source.ministries.map((ministry) => (
+                <option key={ministry.id} value={ministry.id}>
+                  {ministry.name}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
-        <fieldset className="instrument-chips">
-          <legend>¿Qué toca?</legend>
-          {instruments.map((instrument) => (
-            <label key={instrument} className={`instrument-chip ${pickedInstruments.includes(instrument) ? 'is-on' : ''}`}>
-              <input
-                type="checkbox"
-                checked={pickedInstruments.includes(instrument)}
-                onChange={() => setPickedInstruments((current) => toggle(current, instrument))}
-              />
-              {instrument}
-            </label>
-          ))}
-        </fieldset>
-        <button type="submit" className="primary" disabled={!picked || pickedInstruments.length === 0}>
-          Agregar
-        </button>
-      </form>
+      </section>
+
+      {withoutInstruments > 0 && (
+        <div className="notice" role="status">
+          {withoutInstruments === 1 ? 'Una persona no tiene' : `${withoutInstruments} personas no tienen`} instrumentos
+          marcados: la sugerencia no las toma en cuenta hasta que se los marques.
+        </div>
+      )}
 
       {musicians.length === 0 ? (
-        <div className="summary-empty">Todavía no hay músicos en el equipo.</div>
+        <div className="summary-empty">
+          {source?.ministry_name
+            ? `Los equipos de ${source.ministry_name} todavía no tienen integrantes.`
+            : 'Todavía no hay músicos en el equipo.'}
+        </div>
       ) : (
         <ul className="musicians-list">
           {musicians.map((musician) => (
             <li key={musician.id} className={musician.active ? '' : 'is-inactive'}>
               <div className="musicians-list__name">
                 <strong>{musician.name}</strong>
+                {musician.instruments.length === 0 && <span className="musicians-list__tag">Sin instrumentos</span>}
                 <label className="checkbox-inline">
                   <input
                     type="checkbox"
@@ -748,9 +715,6 @@ const MusiciansEditor = ({ musicians, positions, onChange }: MusiciansEditorProp
                   </label>
                 ))}
               </div>
-              <button type="button" className="action-button danger" disabled={busyId === musician.id} onClick={() => void remove(musician)}>
-                Quitar
-              </button>
             </li>
           ))}
         </ul>

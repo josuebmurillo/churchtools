@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import FormDialog from './FormDialog'
 import { Bar, Doughnut, Line } from 'react-chartjs-2'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
@@ -63,6 +64,16 @@ const MetricsPanel = ({
   })
   const [attendanceSubmitting, setAttendanceSubmitting] = useState(false)
   const [editingAttendanceId, setEditingAttendanceId] = useState<number | null>(null)
+  // El formulario de asistencia se abre en una ventana: al registrar una nueva o al editar una.
+  const [attendanceOpen, setAttendanceOpen] = useState(false)
+  const resetAttendanceForm = () => {
+    setEditingAttendanceId(null)
+    setAttendanceForm({ fecha: toLocalDateKey(new Date()), event_id: '', total_visitantes: '', total_servidores: '' })
+  }
+  const closeAttendance = () => {
+    setAttendanceOpen(false)
+    resetAttendanceForm()
+  }
 
   const worshipEvents = useMemo(
     () => events.filter((item) => item.is_worship),
@@ -134,6 +145,7 @@ const MetricsPanel = ({
         total_visitantes: '',
         total_servidores: '',
       })
+      setAttendanceOpen(false)
     } finally {
       setAttendanceSubmitting(false)
     }
@@ -141,74 +153,6 @@ const MetricsPanel = ({
 
   return (
     <section className="section-grid">
-    <Panel title="Registrar reportes" subtitle="Ingresa reportes manuales y asócialos a un evento cuando aplique." className="module-panel--full">
-      <div className="section-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
-        <form className="form" onSubmit={handleAttendanceSubmit}>
-          {/* Primero el culto: si se elige uno, la fecha sale del culto y no se vuelve a pedir. */}
-          <label className="field">
-            Culto
-            <select
-              className="input"
-              value={attendanceForm.event_id}
-              onChange={(event) => handleSelectAttendanceEvent(event.target.value)}
-            >
-              <option value="">Sin culto asociado (indicar fecha)</option>
-              {worshipEvents.map((item) => (
-                <option key={`attendance-event-${item.id}`} value={item.id}>
-                  {formatEventLabel(item)}
-                  {reportByEventId.has(item.id) ? ' · ya registrado' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          {attendanceForm.event_id ? (
-            <p className="field-hint">
-              Fecha del culto: {formatShortDate(attendanceForm.fecha)}
-              {editingAttendanceId ? ' · editando el reporte existente' : ''}
-            </p>
-          ) : (
-            <label className="field">
-              Fecha
-              <input
-                className="input"
-                type="date"
-                value={attendanceForm.fecha}
-                onChange={(event) => setAttendanceForm({ ...attendanceForm, fecha: event.target.value })}
-                required
-              />
-            </label>
-          )}
-          <label className="field">
-            Visitantes
-            <input className="input" type="number" min="0" value={attendanceForm.total_visitantes} onChange={(event) => setAttendanceForm({ ...attendanceForm, total_visitantes: event.target.value })} required />
-          </label>
-          <label className="field">
-            Servidores
-            <input className="input" type="number" min="0" value={attendanceForm.total_servidores} onChange={(event) => setAttendanceForm({ ...attendanceForm, total_servidores: event.target.value })} required />
-          </label>
-          <label className="field">
-            Asistencia total (automática)
-            <input
-              className="input"
-              type="number"
-              value={Number(attendanceForm.total_visitantes || 0) + Number(attendanceForm.total_servidores || 0)}
-              readOnly
-            />
-          </label>
-          <div className="row-actions">
-            <button className="primary" type="submit" disabled={attendanceSubmitting}>{attendanceSubmitting ? 'Guardando…' : editingAttendanceId ? 'Actualizar asistencia' : 'Guardar asistencia'}</button>
-            {editingAttendanceId && (
-              <button className="action-button ghost" type="button" onClick={() => {
-                setEditingAttendanceId(null)
-                setAttendanceForm({ fecha: toLocalDateKey(new Date()), event_id: '', total_visitantes: '', total_servidores: '' })
-              }}>
-                Cancelar edición
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
-    </Panel>
 
     <Panel title="Métricas de ministerios" subtitle="Resumen operativo de equipos, ministerios y roles." className="module-panel--full">
       <div className="mini-dashboard">
@@ -337,7 +281,22 @@ const MetricsPanel = ({
       </div>
     </Panel>
 
-    <Panel title="Asistencia registrada" subtitle="Visitantes, servidores y total por fecha y evento.">
+    <Panel
+      title="Asistencia registrada"
+      subtitle="Visitantes, servidores y total por fecha y evento."
+      actions={
+        <button
+          className="primary"
+          type="button"
+          onClick={() => {
+            resetAttendanceForm()
+            setAttendanceOpen(true)
+          }}
+        >
+          + Registrar asistencia
+        </button>
+      }
+    >
       <div className="chart-card">
         {attendanceHistory.loading ? (
           <div className="table-row loading">Cargando métricas...</div>
@@ -367,6 +326,7 @@ const MetricsPanel = ({
                   type="button"
                   onClick={() => {
                     setEditingAttendanceId(row.id)
+                    setAttendanceOpen(true)
                     setAttendanceForm({
                       fecha: row.fecha,
                       event_id: row.event_id ? String(row.event_id) : '',
@@ -411,6 +371,73 @@ const MetricsPanel = ({
       <div className="detail">Servidores</div>
       <strong>{attendanceTotals.total_servidores}</strong>
     </div>
+    {attendanceOpen && (
+      <FormDialog
+        title={editingAttendanceId ? 'Editar asistencia' : 'Registrar asistencia'}
+        hint="Elige el culto (o la fecha) y anota visitantes y servidores; el total se calcula solo."
+        onClose={closeAttendance}
+      >
+            <form className="form" onSubmit={handleAttendanceSubmit}>
+              {/* Primero el culto: si se elige uno, la fecha sale del culto y no se vuelve a pedir. */}
+              <label className="field">
+                Culto
+                <select
+                  className="input"
+                  value={attendanceForm.event_id}
+                  onChange={(event) => handleSelectAttendanceEvent(event.target.value)}
+                >
+                  <option value="">Sin culto asociado (indicar fecha)</option>
+                  {worshipEvents.map((item) => (
+                    <option key={`attendance-event-${item.id}`} value={item.id}>
+                      {formatEventLabel(item)}
+                      {reportByEventId.has(item.id) ? ' · ya registrado' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {attendanceForm.event_id ? (
+                <p className="field-hint">
+                  Fecha del culto: {formatShortDate(attendanceForm.fecha)}
+                  {editingAttendanceId ? ' · editando el reporte existente' : ''}
+                </p>
+              ) : (
+                <label className="field">
+                  Fecha
+                  <input
+                    className="input"
+                    type="date"
+                    value={attendanceForm.fecha}
+                    onChange={(event) => setAttendanceForm({ ...attendanceForm, fecha: event.target.value })}
+                    required
+                  />
+                </label>
+              )}
+              <label className="field">
+                Visitantes
+                <input className="input" type="number" min="0" value={attendanceForm.total_visitantes} onChange={(event) => setAttendanceForm({ ...attendanceForm, total_visitantes: event.target.value })} required />
+              </label>
+              <label className="field">
+                Servidores
+                <input className="input" type="number" min="0" value={attendanceForm.total_servidores} onChange={(event) => setAttendanceForm({ ...attendanceForm, total_servidores: event.target.value })} required />
+              </label>
+              <label className="field">
+                Asistencia total (automática)
+                <input
+                  className="input"
+                  type="number"
+                  value={Number(attendanceForm.total_visitantes || 0) + Number(attendanceForm.total_servidores || 0)}
+                  readOnly
+                />
+              </label>
+              <div className="row-actions">
+                <button className="primary" type="submit" disabled={attendanceSubmitting}>{attendanceSubmitting ? 'Guardando…' : editingAttendanceId ? 'Actualizar asistencia' : 'Guardar asistencia'}</button>
+                <button className="action-button ghost" type="button" onClick={closeAttendance}>
+                  Cancelar
+                </button>
+              </div>
+            </form>
+      </FormDialog>
+    )}
   </section>
   )
 }

@@ -50,6 +50,8 @@ const MinistryDetailModal = ({
   setRoleForm,
 }: MinistryDetailModalProps) => {
   const [activeTab, setActiveTab] = useState<TabType>('resumen')
+  // Los formularios de crear equipo o rol quedan plegados hasta que se piden.
+  const [creating, setCreating] = useState<'team' | 'role' | null>(null)
 
   if (!ministry) return null
 
@@ -148,21 +150,19 @@ const MinistryDetailModal = ({
       {activeTab === 'equipos' && (
         <div className="ministry-detail-section">
           <div style={{ marginBottom: '20px' }}>
+            {creating !== 'team' ? (
+              <button className="primary" type="button" onClick={() => setCreating('team')}>
+                + Crear equipo
+              </button>
+            ) : (
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 handleCreateTeamClick(e)
                 setTeamForm({ name: '', ministry_id: String(ministry.id), description: '' })
+                setCreating(null)
               }}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr auto',
-                gap: '12px',
-                padding: '16px',
-                backgroundColor: '#f9fafb',
-                borderRadius: '8px',
-                marginBottom: '16px',
-              }}
+              className="inline-create-form"
             >
               <input
                 className="input"
@@ -179,10 +179,16 @@ const MinistryDetailModal = ({
                 value={teamForm.description}
                 onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })}
               />
-              <button className="action-button" type="submit">
-                + Crear Equipo
-              </button>
+              <div className="panel-actions">
+                <button className="primary" type="submit">
+                  Guardar equipo
+                </button>
+                <button className="action-button ghost" type="button" onClick={() => setCreating(null)}>
+                  Cancelar
+                </button>
+              </div>
             </form>
+            )}
           </div>
 
           {ministryTeams.length === 0 ? (
@@ -256,21 +262,19 @@ const MinistryDetailModal = ({
       {activeTab === 'roles' && (
         <div className="ministry-detail-section">
           <div style={{ marginBottom: '20px' }}>
+            {creating !== 'role' ? (
+              <button className="primary" type="button" onClick={() => setCreating('role')}>
+                + Crear rol
+              </button>
+            ) : (
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 handleCreateRoleClick(e)
                 setRoleForm({ name: '', level: '', ministry_id: String(ministry.id) })
+                setCreating(null)
               }}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr auto',
-                gap: '12px',
-                padding: '16px',
-                backgroundColor: '#f9fafb',
-                borderRadius: '8px',
-                marginBottom: '16px',
-              }}
+              className="inline-create-form"
             >
               <input
                 className="input"
@@ -287,10 +291,16 @@ const MinistryDetailModal = ({
                 value={roleForm.level}
                 onChange={(e) => setRoleForm({ ...roleForm, level: e.target.value })}
               />
-              <button className="action-button" type="submit">
-                + Crear Rol
-              </button>
+              <div className="panel-actions">
+                <button className="primary" type="submit">
+                  Guardar rol
+                </button>
+                <button className="action-button ghost" type="button" onClick={() => setCreating(null)}>
+                  Cancelar
+                </button>
+              </div>
             </form>
+            )}
           </div>
 
           {ministryRoles.length === 0 ? (

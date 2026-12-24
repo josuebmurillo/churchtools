@@ -72,7 +72,8 @@ export type PersonDiscipleshipRecord = {
 export type Consejeria = {
   id: number
   solicitante_person_id: number
-  consejero_person_id: number
+  // Vacío en una solicitud hecha desde Voluntarios que espera consejero.
+  consejero_person_id: number | null
   fecha: string
   motivo: string
   observaciones?: string | null

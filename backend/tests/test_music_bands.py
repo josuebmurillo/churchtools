@@ -38,6 +38,29 @@ def _culto(client, staff, day: str) -> dict:
     )
 
 
+def _band(client, admin, members) -> dict:
+    """Ministerio de alabanza propio de la prueba, con estas personas y sus instrumentos."""
+    jefe = user_headers(client, "ministerios", "admin:ministerios")
+    ministry = _ok(
+        client.post(
+            "/api/ministries/ministries", json={"name": f"Banda {uuid.uuid4().hex[:6]}"}, headers=jefe
+        )
+    )
+    team = _ok(
+        client.post(
+            "/api/ministries/teams", json={"name": "Banda", "ministry_id": ministry["id"]}, headers=jefe
+        )
+    )
+    for person, _ in members:
+        body = {"person_id": person["id"], "team_id": team["id"]}
+        _ok(client.post("/api/ministries/team-members", json=body, headers=jefe))
+    _ok(client.put("/api/music/musicians/source", json={"ministry_id": ministry["id"]}, headers=admin))
+    for person, instruments in members:
+        body = {"instruments": instruments}
+        _ok(client.put(f"/api/music/musicians/{person['id']}", json=body, headers=admin))
+    return {"ministry": ministry, "team": team, "jefe": jefe}
+
+
 def _account(client, role: str, person_id: int | None = None) -> dict[str, str]:
     user = create_user(role, roles=(role,))
     if person_id is not None:
@@ -72,8 +95,11 @@ def test_roles_de_musicos_y_sus_permisos(client):
     assert (
         client.put("/api/music/band-schedule/1", json={"assignments": []}, headers=musico).status_code == 403
     )
-    body = {"person_id": person["id"], "instruments": ["Bajo"]}
-    assert client.post("/api/music/musicians", json=body, headers=musico).status_code == 403
+    body = {"instruments": ["Bajo"]}
+    assert client.put(f"/api/music/musicians/{person['id']}", json=body, headers=musico).status_code == 403
+    assert (
+        client.put("/api/music/musicians/source", json={"ministry_id": 1}, headers=musico).status_code == 403
+    )
     assert client.get(f"/api/music/availability?month={month}", headers=musico).status_code == 403
 
     # El músico con permisos de administración sí.
@@ -115,52 +141,28 @@ def test_sugerencia_respeta_disponibilidad_y_reparte(client):
     culto1, culto2 = _culto(client, staff, day1), _culto(client, staff, day2)
 
     ana, beto, caro = (_person(client, staff, name) for name in ("Ana", "Beto", "Caro"))
-    created = [
-        _ok(
-            client.post(
-                "/api/music/musicians",
-                json={"person_id": ana["id"], "instruments": ["Voz principal", "Teclado"]},
-                headers=admin,
-            )
-        ),
-        _ok(
-            client.post(
-                "/api/music/musicians",
-                json={"person_id": beto["id"], "instruments": ["Voz principal"]},
-                headers=admin,
-            )
-        ),
-        _ok(
-            client.post(
-                "/api/music/musicians", json={"person_id": caro["id"], "instruments": ["Bajo"]}, headers=admin
-            )
-        ),
-    ]
-    try:
-        unavailable = {"date": day1, "available": False, "person_id": ana["id"]}
-        _ok(client.put("/api/music/availability", json=unavailable, headers=admin))
+    _band(client, admin, [(ana, ["Voz principal", "Teclado"]), (beto, ["Voz principal"]), (caro, ["Bajo"])])
+    unavailable = {"date": day1, "available": False, "person_id": ana["id"]}
+    _ok(client.put("/api/music/availability", json=unavailable, headers=admin))
 
-        plan = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
-        events = {entry["event_id"]: entry for entry in plan["events"]}
-        first, second = events[culto1["id"]], events[culto2["id"]]
+    plan = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
+    events = {entry["event_id"]: entry for entry in plan["events"]}
+    first, second = events[culto1["id"]], events[culto2["id"]]
 
-        def players(entry):
-            return {item["person_id"]: item["instrument"] for item in entry["assignments"]}
+    def players(entry):
+        return {item["person_id"]: item["instrument"] for item in entry["assignments"]}
 
-        # Ana no está el día 1: canta Beto y falta teclado.
-        assert ana["id"] not in players(first)
-        assert players(first)[beto["id"]] == "Voz principal"
-        assert {"instrument": "Teclado", "count": 1} in first["missing"]
-        # Día 2: Ana es la única que toca teclado, así que va al teclado y Beto canta de nuevo.
-        assert players(second)[ana["id"]] == "Teclado"
-        assert players(second)[beto["id"]] == "Voz principal"
-        for entry in (first, second):
-            ids = [item["person_id"] for item in entry["assignments"]]
-            assert len(ids) == len(set(ids)), "nadie tiene dos puestos en el mismo culto"
-        assert not first["saved"]
-    finally:
-        for musician in created:
-            client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)
+    # Ana no está el día 1: canta Beto y falta teclado.
+    assert ana["id"] not in players(first)
+    assert players(first)[beto["id"]] == "Voz principal"
+    assert {"instrument": "Teclado", "count": 1} in first["missing"]
+    # Día 2: Ana es la única que toca teclado, así que va al teclado y Beto canta de nuevo.
+    assert players(second)[ana["id"]] == "Teclado"
+    assert players(second)[beto["id"]] == "Voz principal"
+    for entry in (first, second):
+        ids = [item["person_id"] for item in entry["assignments"]]
+        assert len(ids) == len(set(ids)), "nadie tiene dos puestos en el mismo culto"
+    assert not first["saved"]
 
 
 def test_guardar_banda_valida_y_marca_cambios(client):
@@ -171,75 +173,58 @@ def test_guardar_banda_valida_y_marca_cambios(client):
     culto = _culto(client, staff, day)
     dani, eli, fer = (_person(client, staff, name) for name in ("Dani", "Eli", "Fer"))
     musico = _account(client, "music", dani["id"])
-    created = [
-        _ok(
-            client.post(
-                "/api/music/musicians",
-                json={"person_id": dani["id"], "instruments": ["Batería"]},
-                headers=admin,
-            )
-        ),
-        _ok(
-            client.post(
-                "/api/music/musicians", json={"person_id": eli["id"], "instruments": ["Bajo"]}, headers=admin
-            )
-        ),
-    ]
+    _band(client, admin, [(dani, ["Batería"]), (eli, ["Bajo"])])
     url = f"/api/music/band-schedule/{culto['id']}"
-    try:
-        not_musician = {"assignments": [{"person_id": fer["id"], "instrument": "Bajo"}]}
-        assert client.put(url, json=not_musician, headers=admin).status_code == 409
-        wrong_instrument = {"assignments": [{"person_id": eli["id"], "instrument": "Batería"}]}
-        assert client.put(url, json=wrong_instrument, headers=admin).status_code == 409
-        twice = {"assignments": [{"person_id": eli["id"], "instrument": "Bajo"}] * 2}
-        assert client.put(url, json=twice, headers=admin).status_code == 409
-        unknown = {"assignments": [{"person_id": eli["id"], "instrument": "Arpa"}]}
-        assert client.put(url, json=unknown, headers=admin).status_code == 422
+    not_musician = {"assignments": [{"person_id": fer["id"], "instrument": "Bajo"}]}
+    assert client.put(url, json=not_musician, headers=admin).status_code == 409
+    wrong_instrument = {"assignments": [{"person_id": eli["id"], "instrument": "Batería"}]}
+    assert client.put(url, json=wrong_instrument, headers=admin).status_code == 409
+    twice = {"assignments": [{"person_id": eli["id"], "instrument": "Bajo"}] * 2}
+    assert client.put(url, json=twice, headers=admin).status_code == 409
+    unknown = {"assignments": [{"person_id": eli["id"], "instrument": "Arpa"}]}
+    assert client.put(url, json=unknown, headers=admin).status_code == 422
 
-        _ok(
-            client.put(
-                "/api/music/availability",
-                json={"date": day, "available": False, "person_id": eli["id"]},
-                headers=admin,
-            )
+    _ok(
+        client.put(
+            "/api/music/availability",
+            json={"date": day, "available": False, "person_id": eli["id"]},
+            headers=admin,
         )
-        blocked = client.put(
-            url, json={"assignments": [{"person_id": eli["id"], "instrument": "Bajo"}]}, headers=admin
-        )
-        assert blocked.status_code == 409 and "no disponible" in blocked.json()["detail"]
+    )
+    blocked = client.put(
+        url, json={"assignments": [{"person_id": eli["id"], "instrument": "Bajo"}]}, headers=admin
+    )
+    assert blocked.status_code == 409 and "no disponible" in blocked.json()["detail"]
 
-        # Si lo acordaron por fuera de la app, sí se puede: queda marcado como acordado.
-        agreed = {"assignments": [{"person_id": eli["id"], "instrument": "Bajo", "agreed": True}]}
-        saved_agreed = _ok(client.put(url, json=agreed, headers=admin))
-        assert saved_agreed["assignments"][0] | {"name": ""} == {
-            "person_id": eli["id"],
-            "name": "",
-            "instrument": "Bajo",
-            "unavailable": True,
-            "agreed": True,
-            "guest": False,
-            "guest_name": None,
-        }
+    # Si lo acordaron por fuera de la app, sí se puede: queda marcado como acordado.
+    agreed = {"assignments": [{"person_id": eli["id"], "instrument": "Bajo", "agreed": True}]}
+    saved_agreed = _ok(client.put(url, json=agreed, headers=admin))
+    assert saved_agreed["assignments"][0] | {"name": ""} == {
+        "person_id": eli["id"],
+        "name": "",
+        "instrument": "Bajo",
+        "unavailable": True,
+        "agreed": True,
+        "guest": False,
+        "guest_name": None,
+    }
 
-        band = {"assignments": [{"person_id": dani["id"], "instrument": "Batería"}]}
-        saved = _ok(client.put(url, json=band, headers=admin))
-        assert saved["saved"] and saved["assignments"][0]["person_id"] == dani["id"]
-        assert saved["assignments"][0]["agreed"] is False
+    band = {"assignments": [{"person_id": dani["id"], "instrument": "Batería"}]}
+    saved = _ok(client.put(url, json=band, headers=admin))
+    assert saved["saved"] and saved["assignments"][0]["person_id"] == dani["id"]
+    assert saved["assignments"][0]["agreed"] is False
 
-        # Dani lo ve en su rol; si después marca el día como no disponible, el rol lo avisa.
-        mine = _ok(client.get(f"/api/music/band-schedule/me?month={month}", headers=musico))
-        assert [(item["event_id"], item["my_instrument"]) for item in mine] == [(culto["id"], "Batería")]
-        _ok(client.put("/api/music/availability/me", json={"date": day, "available": False}, headers=musico))
-        schedule = _ok(client.get(f"/api/music/band-schedule?month={month}", headers=musico))
-        entry = next(e for e in schedule["events"] if e["event_id"] == culto["id"])
-        assert entry["assignments"][0]["unavailable"] is True
+    # Dani lo ve en su rol; si después marca el día como no disponible, el rol lo avisa.
+    mine = _ok(client.get(f"/api/music/band-schedule/me?month={month}", headers=musico))
+    assert [(item["event_id"], item["my_instrument"]) for item in mine] == [(culto["id"], "Batería")]
+    _ok(client.put("/api/music/availability/me", json={"date": day, "available": False}, headers=musico))
+    schedule = _ok(client.get(f"/api/music/band-schedule?month={month}", headers=musico))
+    entry = next(e for e in schedule["events"] if e["event_id"] == culto["id"])
+    assert entry["assignments"][0]["unavailable"] is True
 
-        # Una sugerencia nueva conserva los cultos ya guardados, salvo que se pida rehacerlos.
-        kept = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
-        assert next(e for e in kept["events"] if e["event_id"] == culto["id"])["saved"] is True
-    finally:
-        for musician in created:
-            client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)
+    # Una sugerencia nueva conserva los cultos ya guardados, salvo que se pida rehacerlos.
+    kept = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
+    assert next(e for e in kept["events"] if e["event_id"] == culto["id"])["saved"] is True
 
 
 def test_sugerencia_no_toca_cultos_pasados(client):
@@ -248,14 +233,10 @@ def test_sugerencia_no_toca_cultos_pasados(client):
     month = f"{random.randint(1900, 1990)}-{random.randint(1, 12):02d}"
     culto = _culto(client, staff, f"{month}-10")
     person = _person(client, staff, "Gil")
-    body = {"person_id": person["id"], "instruments": ["Teclado"]}
-    musician = _ok(client.post("/api/music/musicians", json=body, headers=admin))
-    try:
-        plan = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
-        entry = next(e for e in plan["events"] if e["event_id"] == culto["id"])
-        assert entry["assignments"] == [] and entry["saved"] is False
-    finally:
-        client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)
+    _band(client, admin, [(person, ["Teclado"])])
+    plan = _ok(client.post("/api/music/band-schedule/suggest", json={"month": month}, headers=admin))
+    entry = next(e for e in plan["events"] if e["event_id"] == culto["id"])
+    assert entry["assignments"] == [] and entry["saved"] is False
 
 
 def test_invitados_y_puestos_por_culto(client):
@@ -265,8 +246,7 @@ def test_invitados_y_puestos_por_culto(client):
     culto = _culto(client, staff, f"{month}-12")
     otro = _culto(client, staff, f"{month}-19")
     voz = _person(client, staff, "Voz")
-    body = {"person_id": voz["id"], "instruments": ["Voz principal", "Coros"]}
-    musician = _ok(client.post("/api/music/musicians", json=body, headers=admin))
+    _band(client, admin, [(voz, ["Voz principal", "Coros"])])
     url = f"/api/music/band-schedule/{culto['id']}"
     try:
         # Este culto lleva 3 voces principales, 2 en dirección y nada de batería.
@@ -323,4 +303,3 @@ def test_invitados_y_puestos_por_culto(client):
         assert defaults["Dirección"] == 1 and defaults["Coros"] == 2
     finally:
         client.put(url, json={"assignments": [], "positions": []}, headers=admin)
-        client.delete(f"/api/music/musicians/{musician['id']}", headers=admin)

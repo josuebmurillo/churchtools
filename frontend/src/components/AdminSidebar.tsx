@@ -12,6 +12,9 @@ type Section =
   | 'proveedores'
   | 'voluntarios'
   | 'agenda'
+  | 'comunicados'
+  | 'equipos'
+  | 'consejeria'
 
 type AdminSidebarProps = {
   activeSection: Section
@@ -54,6 +57,9 @@ const AdminSidebar = ({
     { key: 'proveedores', label: 'Proveedores' },
     { key: 'voluntarios', label: 'Turnos' },
     { key: 'agenda', label: 'Mi agenda' },
+    { key: 'comunicados', label: 'Comunicados' },
+    { key: 'equipos', label: 'Mis equipos' },
+    { key: 'consejeria', label: 'Consejería' },
   ].filter((item) => !visibleSections || visibleSections.includes(item.key as Section))
 
   return (

@@ -1,6 +1,9 @@
 """Disponibilidad de los músicos y rol mensual de bandas.
 
-- Integrantes (``/musicians``): quién toca en el equipo de alabanza y qué instrumentos.
+- Integrantes (``/musicians``): las personas de los equipos del ministerio de alabanza (Ministerios)
+  y qué instrumentos toca cada una. Quién está en la banda se decide en Ministerios; aquí solo se
+  guardan los instrumentos y si está activo. El ministerio se detecta por nombre ("Adoración",
+  "Alabanza") o se elige en ``/musicians/source``.
 - Disponibilidad (``/availability``): días que cada músico marca como no disponibles.
 - Rol (``/band-schedule``): quién toca qué en cada culto del mes. La sugerencia reparte los
   puestos entre quienes están disponibles, de forma pareja; quien tiene ``music:rol`` la ajusta
@@ -12,6 +15,7 @@ Permisos (ver app/core/permissions.py): marcar la propia disponibilidad pide
 rol, editar integrantes y ver la disponibilidad de todos pide ``music:rol``.
 """
 
+import unicodedata
 from datetime import date as date_type
 from typing import Optional
 
@@ -21,6 +25,7 @@ from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, false
 
 from app.core.db import SessionLocal
 from app.modules.events.router import EventModel
+from app.modules.ministries.router import MinistryModel, TeamMemberModel, TeamModel
 from app.modules.music.router import Base
 from app.modules.people.router import PersonModel
 from app.modules.security.router import UserModel, get_current_user
@@ -50,6 +55,18 @@ class MusicianModel(Base):
     # Instrumentos que toca, separados por coma (ver INSTRUMENTS).
     instruments_csv = Column("instruments", String, nullable=False, default="")
     active = Column(Boolean, nullable=False, default=True)
+
+
+class MusicSettingModel(Base):
+    __tablename__ = "music_settings"
+    key = Column(String, primary_key=True)
+    value = Column(String, nullable=True)
+
+
+BAND_MINISTRY_KEY = "band_ministry_id"
+# Si no se eligió, el ministerio de alabanza es el primero cuyo nombre lleve una de estas palabras.
+WORSHIP_MINISTRY_WORDS = ("adoracion", "alabanza")
+INACTIVE_MEMBER_STATES = frozenset({"inactivo", "inactiva", "baja"})
 
 
 class MusicianUnavailabilityModel(Base):
@@ -116,11 +133,15 @@ def _check_month(value: str) -> str:
 
 
 class MusicianPayload(BaseModel):
-    person_id: int
+    person_id: Optional[int] = None  # se ignora: la persona va en la ruta
     instruments: list[str]
     active: bool = True
 
     _instruments = field_validator("instruments")(_check_instruments)
+
+
+class BandSourcePayload(BaseModel):
+    ministry_id: int
 
 
 class DayPayload(BaseModel):
@@ -202,6 +223,53 @@ class BandPayload(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+def _plain(text: Optional[str]) -> str:
+    """Minúsculas y sin tildes, para comparar nombres."""
+    decomposed = unicodedata.normalize("NFD", text or "")
+    return "".join(char for char in decomposed if unicodedata.category(char) != "Mn").lower().strip()
+
+
+def band_ministry(db) -> tuple[Optional[MinistryModel], bool]:
+    """El ministerio de alabanza y si se detectó solo (True) o lo eligió alguien (False)."""
+    setting = db.get(MusicSettingModel, BAND_MINISTRY_KEY)
+    if setting and (setting.value or "").isdigit():
+        chosen = db.get(MinistryModel, int(setting.value))
+        if chosen:
+            return chosen, False
+    for ministry in db.query(MinistryModel).order_by(MinistryModel.id).all():
+        if any(word in _plain(ministry.name) for word in WORSHIP_MINISTRY_WORDS):
+            return ministry, True
+    return None, True
+
+
+def band_person_ids(db) -> set[int]:
+    """Personas de cualquier equipo del ministerio de alabanza (sin las dadas de baja)."""
+    ministry, _ = band_ministry(db)
+    if not ministry:
+        return set()
+    rows = (
+        db.query(TeamMemberModel.person_id, TeamMemberModel.estado)
+        .join(TeamModel, TeamModel.id == TeamMemberModel.team_id)
+        .filter(TeamModel.ministry_id == ministry.id)
+        .all()
+    )
+    return {person_id for person_id, estado in rows if _plain(estado) not in INACTIVE_MEMBER_STATES}
+
+
+def band_members(db) -> dict[int, MusicianModel]:
+    """Integrantes de la banda por persona. Si alguien todavía no tiene instrumentos guardados,
+    aparece sin instrumentos y activo. Quien sale del ministerio deja de aparecer; sus instrumentos
+    se conservan por si vuelve."""
+    ids = band_person_ids(db)
+    if not ids:
+        return {}
+    saved = {m.person_id: m for m in db.query(MusicianModel).filter(MusicianModel.person_id.in_(ids)).all()}
+    return {
+        person_id: saved.get(person_id) or MusicianModel(person_id=person_id, instruments_csv="", active=True)
+        for person_id in ids
+    }
+
+
 def instruments_of(musician: MusicianModel) -> list[str]:
     return [item for item in (musician.instruments_csv or "").split(",") if item]
 
@@ -260,7 +328,7 @@ def own_person_id(user: UserModel) -> int:
 
 def serialize_musician(musician: MusicianModel, names: dict[int, str]) -> dict:
     return {
-        "id": musician.id,
+        "id": musician.person_id,  # los integrantes se identifican por persona
         "person_id": musician.person_id,
         "name": names.get(musician.person_id, f"Persona {musician.person_id}"),
         "instruments": instruments_of(musician),
@@ -281,50 +349,69 @@ def list_band_positions():
 @router.get("/musicians")
 def list_musicians():
     with SessionLocal() as db:
-        musicians = db.query(MusicianModel).all()
-        names = person_names(db, (m.person_id for m in musicians))
-        items = [serialize_musician(m, names) for m in musicians]
+        members = band_members(db)
+        names = person_names(db, members)
+        items = [serialize_musician(m, names) for m in members.values()]
     return sorted(items, key=lambda item: item["name"].lower())
 
 
-@router.post("/musicians")
-def create_musician(payload: MusicianPayload):
+def _band_source(db) -> dict:
+    ministry, automatic = band_ministry(db)
+    teams = (
+        db.query(TeamModel).filter(TeamModel.ministry_id == ministry.id).order_by(TeamModel.name).all()
+        if ministry
+        else []
+    )
+    return {
+        "ministry_id": ministry.id if ministry else None,
+        "ministry_name": ministry.name if ministry else None,
+        "automatic": automatic,
+        "teams": [team.name for team in teams],
+        "ministries": [
+            {"id": item.id, "name": item.name}
+            for item in db.query(MinistryModel).order_by(MinistryModel.name).all()
+        ],
+    }
+
+
+@router.get("/musicians/source")
+def get_band_source():
     with SessionLocal() as db:
-        if not db.get(PersonModel, payload.person_id):
-            raise HTTPException(status_code=404, detail="No existe esa persona.")
-        if db.query(MusicianModel).filter_by(person_id=payload.person_id).first():
-            raise HTTPException(status_code=409, detail="Esa persona ya está en el equipo de alabanza.")
-        musician = MusicianModel(
-            person_id=payload.person_id, instruments_csv=",".join(payload.instruments), active=payload.active
-        )
-        db.add(musician)
+        return _band_source(db)
+
+
+@router.put("/musicians/source")
+def set_band_source(payload: BandSourcePayload):
+    with SessionLocal() as db:
+        if not db.get(MinistryModel, payload.ministry_id):
+            raise HTTPException(status_code=404, detail="No existe ese ministerio.")
+        setting = db.get(MusicSettingModel, BAND_MINISTRY_KEY) or MusicSettingModel(key=BAND_MINISTRY_KEY)
+        setting.value = str(payload.ministry_id)
+        db.add(setting)
         db.commit()
-        db.refresh(musician)
-        return serialize_musician(musician, person_names(db, [musician.person_id]))
+        return _band_source(db)
 
 
-@router.put("/musicians/{musician_id}")
-def update_musician(musician_id: int, payload: MusicianPayload):
+@router.put("/musicians/{person_id}")
+def update_musician(person_id: int, payload: MusicianPayload):
     with SessionLocal() as db:
-        musician = db.get(MusicianModel, musician_id)
+        if person_id not in band_person_ids(db):
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    "Esa persona no está en el ministerio de alabanza. Súmala a uno de sus equipos en "
+                    "Administración → Ministerios."
+                ),
+            )
+        musician = db.query(MusicianModel).filter_by(person_id=person_id).first()
         if not musician:
-            raise HTTPException(status_code=404, detail="No existe ese integrante.")
+            musician = MusicianModel(person_id=person_id)
+            db.add(musician)
         musician.instruments_csv = ",".join(payload.instruments)
         musician.active = payload.active
         db.commit()
         db.refresh(musician)
-        return serialize_musician(musician, person_names(db, [musician.person_id]))
-
-
-@router.delete("/musicians/{musician_id}")
-def delete_musician(musician_id: int):
-    with SessionLocal() as db:
-        musician = db.get(MusicianModel, musician_id)
-        if not musician:
-            raise HTTPException(status_code=404, detail="No existe ese integrante.")
-        db.delete(musician)
-        db.commit()
-    return {"deleted": True, "id": musician_id}
+        return serialize_musician(musician, person_names(db, [person_id]))
 
 
 # ---------------------------------------------------------------------------
@@ -351,9 +438,9 @@ def my_availability(month: str, current_user: UserModel = Depends(get_current_us
             .order_by(MusicianUnavailabilityModel.date)
             .all()
         )
-        musician = db.query(MusicianModel).filter_by(person_id=person_id).first()
+        is_musician = person_id in band_person_ids(db)
         days = [{"date": row.date, "note": row.note} for row in rows]
-    return {"person_id": person_id, "is_musician": musician is not None, "unavailable": days}
+    return {"person_id": person_id, "is_musician": is_musician, "unavailable": days}
 
 
 @router.put("/availability/me")
@@ -515,7 +602,7 @@ def suggest_schedule(db, month: str, replace_saved: bool) -> dict:
     """
     today = date_type.today().isoformat()
     current = schedule_for_month(db, month)
-    musicians = [m for m in db.query(MusicianModel).all() if m.active]
+    musicians = [m for m in band_members(db).values() if m.active]
     names = person_names(db, (m.person_id for m in musicians))
     start, end = month_range(month)
     off = unavailable_days(db, start, end)
@@ -609,7 +696,7 @@ def save_band(event_id: int, payload: BandPayload):
             counts.update({pos.instrument: pos.count for pos in payload.positions})
         else:
             counts = positions_by_event(db, [event_id]).get(event_id, dict(BAND_POSITIONS))
-        musicians ={m.person_id: m for m in db.query(MusicianModel).all()}
+        musicians = band_members(db)
         names = person_names(db, (item.person_id for item in payload.assignments))
         seen: set[int] = set()
         guests: set[str] = set()
