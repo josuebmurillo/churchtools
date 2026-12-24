@@ -212,3 +212,23 @@ def test_throttle_opens_after_waiting_and_resets_on_success():
 def test_short_passwords_are_rejected(client):
     body = {"username": f"c_{_tag()}", "email": f"c_{_tag()}@example.org", "password": "1234567"}
     assert client.post("/api/security/users", json=body, headers=_admin(client)).status_code == 400
+
+
+def test_user_list_matches_each_user(client):
+    """El listado arma los permisos en bloque: debe decir lo mismo que la ficha de cada cuenta."""
+    from app.modules.security.router import UserModel, build_user_public, build_users_public
+
+    create_user("lista-a", ("admin:mapa",), roles=("music",))
+    create_user("lista-b", ("music:setlist", "music:ensayo"))
+    with security.SessionLocal() as db:
+        users = db.query(UserModel).all()
+        listed = build_users_public(db, users)
+        for user, item in zip(users, listed, strict=True):
+            single = build_user_public(db, user)
+            assert [r.id for r in item["roles"]] == sorted_ids(single["roles"], item["roles"])
+            assert {p.name for p in item["permissions"]} == {p.name for p in single["permissions"]}
+
+
+def sorted_ids(expected, listed) -> list[int]:
+    assert {role.id for role in expected} == {role.id for role in listed}
+    return [role.id for role in listed]

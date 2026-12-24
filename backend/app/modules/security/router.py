@@ -106,21 +106,21 @@ class PermissionModel(Base):
 class UserRoleModel(Base):
     __tablename__ = "user_roles"
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False, index=True)
     role_id = Column(Integer, nullable=False)
 
 
 class RolePermissionModel(Base):
     __tablename__ = "role_permissions"
     id = Column(Integer, primary_key=True, index=True)
-    role_id = Column(Integer, nullable=False)
+    role_id = Column(Integer, nullable=False, index=True)
     permission_id = Column(Integer, nullable=False)
 
 
 class UserPermissionModel(Base):
     __tablename__ = "user_permissions"
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False, index=True)
     permission_id = Column(Integer, nullable=False)
 
 
@@ -468,6 +468,43 @@ def build_user_public(db, user: UserModel) -> dict:
     }
 
 
+def build_users_public(db, users: list[UserModel]) -> list[dict]:
+    """Lo mismo que ``build_user_public`` para una lista, con un número fijo de consultas."""
+    roles = {role.id: role for role in db.query(RoleModel).all()}
+    permissions = {permission.id: permission for permission in db.query(PermissionModel).all()}
+    role_permissions: dict[int, set[int]] = {}
+    for link in db.query(RolePermissionModel).all():
+        role_permissions.setdefault(link.role_id, set()).add(link.permission_id)
+    user_ids = [user.id for user in users]
+    user_roles: dict[int, set[int]] = {}
+    for link in db.query(UserRoleModel).filter(UserRoleModel.user_id.in_(user_ids)).all():
+        user_roles.setdefault(link.user_id, set()).add(link.role_id)
+    user_permissions: dict[int, set[int]] = {}
+    for link in db.query(UserPermissionModel).filter(UserPermissionModel.user_id.in_(user_ids)).all():
+        user_permissions.setdefault(link.user_id, set()).add(link.permission_id)
+
+    result = []
+    for user in users:
+        role_ids = user_roles.get(user.id, set())
+        granted = set(user_permissions.get(user.id, set()))
+        for role_id in role_ids:
+            granted |= role_permissions.get(role_id, set())
+        result.append(
+            {
+                "id": user.id,
+                "person_id": user.person_id,
+                "username": user.username,
+                "email": user.email,
+                "active": user.active,
+                "roles": sorted((roles[i] for i in role_ids if i in roles), key=lambda r: r.name),
+                "permissions": sorted(
+                    (permissions[i] for i in granted if i in permissions), key=lambda p: p.name.lower()
+                ),
+            }
+        )
+    return result
+
+
 class UserCreate(BaseModel):
     person_id: Optional[int] = None
     username: str
@@ -544,7 +581,7 @@ def health():
 def list_users(current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
         users = db.query(UserModel).order_by(UserModel.username.asc()).all()
-        return [build_user_public(db, user) for user in users]
+        return build_users_public(db, users)
 
 
 @router.post("/users", response_model=UserPublic)

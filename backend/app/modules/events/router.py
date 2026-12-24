@@ -20,7 +20,7 @@ class EventModel(Base):
     __tablename__ = "events"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
-    date = Column(String, nullable=True)
+    date = Column(String, nullable=True, index=True)
     ministry_id = Column(Integer, nullable=True)
     schedule = Column(String, nullable=True)
     is_worship = Column(Boolean, nullable=False, default=False)
@@ -33,7 +33,7 @@ class EventModel(Base):
 class EventScheduleModel(Base):
     __tablename__ = "event_schedules"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
     inicio = Column(String, nullable=True)
     fin = Column(String, nullable=True)
     tipo = Column(String, nullable=True)
@@ -44,7 +44,7 @@ class EventScheduleModel(Base):
 class EventAssignmentModel(Base):
     __tablename__ = "event_assignments"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
     team_id = Column(Integer, nullable=False)
     responsable_person_id = Column(Integer, nullable=True)
 
@@ -56,7 +56,7 @@ class EventGuestModel(Base):
     __table_args__ = (UniqueConstraint("event_id", "person_id", name="uq_event_guest"),)
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(Integer, nullable=False, index=True)
-    person_id = Column(Integer, nullable=False)
+    person_id = Column(Integer, nullable=False, index=True)
     added_by_user_id = Column(Integer, nullable=True)
     created_at = Column(String, nullable=True)
 
@@ -683,7 +683,7 @@ def my_agenda(current_user: UserModel = Depends(get_current_user)):
     since = (datetime.now(LOCAL_TZ).date() - timedelta(days=30)).isoformat()
     with SessionLocal() as db:
         person = db.get(people.PersonModel, person_id)
-        events = [e for e in db.query(EventModel).all() if e.date and e.date[:10] >= since]
+        events = db.query(EventModel).filter(EventModel.date >= since).all()
         reasons = person_scope_reasons(db, person_id, events)
         invited = [e for e in events if e.id in reasons]
         rsvps = {r.event_id: r for r in db.query(EventRsvpModel).filter_by(person_id=person_id).all()}

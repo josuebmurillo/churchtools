@@ -24,7 +24,7 @@ class VolunteerRoleModel(Base):
 class ShiftModel(Base):
     __tablename__ = "shifts"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
     role_id = Column(Integer, nullable=False)
     inicio = Column(String, nullable=True)
     fin = Column(String, nullable=True)
@@ -33,8 +33,8 @@ class ShiftModel(Base):
 class ShiftAssignmentModel(Base):
     __tablename__ = "shift_assignments"
     id = Column(Integer, primary_key=True, index=True)
-    shift_id = Column(Integer, nullable=False)
-    person_id = Column(Integer, nullable=False)
+    shift_id = Column(Integer, nullable=False, index=True)
+    person_id = Column(Integer, nullable=False, index=True)
     estado = Column(String, nullable=True)
 
 

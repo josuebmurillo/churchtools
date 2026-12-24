@@ -19,7 +19,7 @@ Base = declarative_base()
 class ConsejeriaModel(Base):
     __tablename__ = "consejerias"
     id = Column(Integer, primary_key=True, index=True)
-    solicitante_person_id = Column(Integer, nullable=False)
+    solicitante_person_id = Column(Integer, nullable=False, index=True)
     # Vacío mientras una solicitud hecha desde Voluntarios espera que le asignen consejero.
     consejero_person_id = Column(Integer, nullable=True)
     fecha = Column(String, nullable=False)

@@ -25,8 +25,8 @@ class FacilityModel(Base):
 class ReservationModel(Base):
     __tablename__ = "reservations"
     id = Column(Integer, primary_key=True, index=True)
-    facility_id = Column(Integer, nullable=False)
-    event_id = Column(Integer, nullable=True)
+    facility_id = Column(Integer, nullable=False, index=True)
+    event_id = Column(Integer, nullable=True, index=True)
     inicio = Column(String, nullable=True)
     fin = Column(String, nullable=True)
     responsable_person_id = Column(Integer, nullable=True)

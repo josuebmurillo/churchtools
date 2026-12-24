@@ -50,14 +50,14 @@ class SongModel(Base):
 class RepertoireModel(Base):
     __tablename__ = "repertoires"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
 
 
 class RepertoireSongModel(Base):
     __tablename__ = "repertoire_songs"
     id = Column(Integer, primary_key=True, index=True)
-    repertoire_id = Column(Integer, nullable=False)
-    song_id = Column(Integer, nullable=False)
+    repertoire_id = Column(Integer, nullable=False, index=True)
+    song_id = Column(Integer, nullable=False, index=True)
     orden = Column(Integer, nullable=True)
     tonalidad_override = Column(String, nullable=True)
     bpm_override = Column(Integer, nullable=True)
@@ -388,16 +388,19 @@ def delete_song(song_id: int):
 
 @router.get("/repertoires")
 def list_repertoires():
+    # Leer no escribe: los setlists se crean y se borran al cambiar el cronograma del evento, y se
+    # revisan todos al arrancar (init_db).
     with SessionLocal() as db:
-        reconcile_repertoires_with_events(db)
-        deduplicate_all_repertoires(db)
-        db.commit()
-        return db.query(RepertoireModel).all()
+        return db.query(RepertoireModel).order_by(RepertoireModel.id.asc()).all()
 
 
 @router.post("/repertoires", response_model=Repertoire)
 def create_repertoire(payload: RepertoireCreate):
+    from app.modules.events.router import EventModel
+
     with SessionLocal() as db:
+        if not db.get(EventModel, payload.event_id):
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
         repertoire = ensure_repertoire_for_event(db, payload.event_id)
         return repertoire
 
