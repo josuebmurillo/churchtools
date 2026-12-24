@@ -63,13 +63,13 @@ def read_alternatives(module: str, relative_path: str, method: str) -> frozenset
     return frozenset()
 
 
-# Módulos que no exigen un permiso concreto para leer, pero sí una sesión válida:
-# datos personales (people, groups, comms) y archivos de música (pdfs, multitracks).
+# Módulos que exigen una sesión válida en todas sus rutas: datos personales (people, groups, comms;
+# para leerlos hace falta además un permiso, ver READ_PERMISSIONS) y archivos de música (pdfs, multitracks).
 # Los archivos en sí (audio, PDF) también se pueden abrir con una URL firmada que entrega la API:
 # ver app/core/signed_urls.py.
 SESSION_REQUIRED_MODULES: frozenset[str] = frozenset({"people", "groups", "comms", "pdfs", "multitracks"})
 
-# Escribir (POST, PUT, PATCH, DELETE) en estos módulos pide un permiso; leer solo pide sesión.
+# Escribir (POST, PUT, PATCH, DELETE) en estos módulos pide un permiso.
 # PDF y multipistas: quien edita canciones. Personas y grupos: admin:personas. Comunicados:
 # admin:comunicados. Así un voluntario con sesión no puede cambiar ni borrar fichas.
 WRITE_PERMISSIONS: dict[str, str] = {
@@ -79,6 +79,38 @@ WRITE_PERMISSIONS: dict[str, str] = {
     "pdfs": "music:canciones",
     "multitracks": "music:canciones",
 }
+
+
+# Leer datos personales pide trabajar con ellos: basta uno de estos permisos. Quien solo entra a
+# Voluntarios o Músicos no ve teléfonos, correos ni fichas de los demás. El orden importa: gana el
+# primer prefijo que coincida.
+_PEOPLE_FILES = frozenset({"admin:personas", "admin:seguimiento", "admin:metricas"})
+_PEOPLE_DIRECTORY = _PEOPLE_FILES | {
+    "admin:resumen",
+    "admin:usuarios",
+    "admin:ministerios",
+    "admin:consejerias",
+    "admin:calendario",
+    "admin:voluntarios",
+    "admin:mapa",
+    "volunteers:turnos",
+    "volunteers:asignaciones",
+}
+READ_PERMISSIONS: dict[str, tuple[tuple[str, frozenset[str]], ...]] = {
+    "people": (("/people", _PEOPLE_DIRECTORY), ("*", _PEOPLE_FILES)),
+    "groups": (("*", _PEOPLE_FILES | {"admin:ministerios"}),),
+    # Lo que le toca a cada persona sale de /my-announcements.
+    "comms": (("*", frozenset({"admin:comunicados"})),),
+}
+
+
+def read_permissions(module: str, relative_path: str) -> frozenset[str]:
+    if relative_path == "/health" or is_session_only(module, relative_path):
+        return frozenset()
+    for prefix, permissions in READ_PERMISSIONS.get(module, ()):
+        if prefix == "*" or relative_path == prefix or relative_path.startswith(f"{prefix}/"):
+            return permissions
+    return frozenset()
 
 
 # Rutas personales: cualquiera con sesión ve y responde sus propias invitaciones ("Mi agenda").
@@ -152,5 +184,9 @@ def module_guard(module: str):
             if granted & read_alternatives(module, relative_path, request.method):
                 return
             raise HTTPException(status_code=403, detail=f"No tienes permiso para esto ({permission}).")
+        if permission is None:
+            readers = read_permissions(module, relative_path)
+            if readers and not granted & readers:
+                raise HTTPException(status_code=403, detail="No tienes permiso para ver estos datos.")
 
     return guard

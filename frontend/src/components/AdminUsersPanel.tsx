@@ -267,7 +267,7 @@ const UserModal = ({
             type="password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
-            placeholder={isEdit ? '••••••••' : 'Mínimo 6 caracteres'}
+            placeholder={isEdit ? '••••••••' : 'Mínimo 8 caracteres'}
             required={!isEdit}
           />
         </label>

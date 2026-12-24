@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, func, inspect, text
+from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
@@ -614,21 +614,12 @@ def person_shifts(db, person_id: int) -> dict[int, list[dict]]:
 
 
 def person_for_user(user: UserModel) -> Optional[int]:
-    """La persona vinculada a la cuenta; si no hay, la que tenga el mismo correo."""
-    if user.person_id:
-        return user.person_id
-    from app.modules.people import router as people
+    """La persona vinculada a la cuenta. El vínculo lo decide un administrador.
 
-    if not user.email:
-        return None
-    with SessionLocal() as db:
-        person = (
-            db.query(people.PersonModel)
-            .filter(people.PersonModel.email.isnot(None))
-            .filter(func.lower(people.PersonModel.email) == user.email.strip().lower())
-            .first()
-        )
-        return person.id if person else None
+    No se busca por correo: quien se registra puede escribir el de otra persona y vería su agenda y
+    sus consejerías.
+    """
+    return user.person_id
 
 
 def schedules_by_event(db, event_ids: list[int]) -> dict[int, list[dict]]:

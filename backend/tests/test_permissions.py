@@ -45,8 +45,8 @@ def test_personal_data_modules_require_session(client):
     for path in ["/api/people/people", "/api/groups/small-groups", "/api/comms/announcements"]:
         assert client.get(path).status_code == 401, path
         assert client.get(path, headers={"Authorization": "Bearer token-falso"}).status_code == 401, path
-        # Basta con una sesión válida: no se exige un permiso concreto.
-        assert client.get(path, headers=headers).status_code == 200, path
+        # Una sesión sin permisos (p. ej. un voluntario) no ve los datos de los demás.
+        assert client.get(path, headers=headers).status_code == 403, path
     for module in ["people", "groups", "comms"]:
         assert client.get(f"/api/{module}/health").status_code == 200, module
 
