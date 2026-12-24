@@ -2,6 +2,7 @@
 
 import io
 import shutil
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -33,7 +34,9 @@ def _zip(*names: str) -> bytes:
 
 
 def _song(client, headers) -> int:
-    response = client.post("/api/music/songs", json={"name": f"Ensayo {id(headers)}"}, headers=headers)
+    response = client.post(
+        "/api/music/songs", json={"name": f"Ensayo {uuid.uuid4().hex[:8]}"}, headers=headers
+    )
     assert response.status_code == 200, response.text
     return response.json()["id"]
 
