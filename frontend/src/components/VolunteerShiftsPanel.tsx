@@ -205,6 +205,8 @@ const VolunteerShiftsPanel = () => {
   const [showPast, setShowPast] = useState(false)
   const [eventId, setEventId] = useState<number | null>(null)
   const [form, setForm] = useState({ roleId: '', newRole: '', start: '', end: '' })
+  // El formulario de turno nuevo queda plegado hasta que se pide.
+  const [addOpen, setAddOpen] = useState(false)
 
   const todayKey = toLocalDateKey(new Date())
 
@@ -318,6 +320,7 @@ const VolunteerShiftsPanel = () => {
         fin: `${day}T${form.end}`,
       })
       setForm((prev) => ({ ...prev, roleId: '', newRole: '' }))
+      setAddOpen(false)
     }, 'Turno agregado. Ahora asigna a quién sirve.')
   }
 
@@ -413,7 +416,7 @@ const VolunteerShiftsPanel = () => {
           </div>
 
           {eventShifts.length === 0 ? (
-            <div className="summary-empty">Este evento todavía no tiene turnos. Agrega el primero abajo.</div>
+            <div className="summary-empty">Este evento todavía no tiene turnos. Toca «+ Agregar turno» para crear el primero.</div>
           ) : (
             <ul className="shifts-grid">
               {eventShifts.map((shift) => (
@@ -437,8 +440,15 @@ const VolunteerShiftsPanel = () => {
             </ul>
           )}
 
+          {!addOpen ? (
+            <div className="panel-actions">
+              <button type="button" className="primary" onClick={() => setAddOpen(true)}>
+                + Agregar turno
+              </button>
+            </div>
+          ) : (
           <form className="shifts-add" onSubmit={addShift}>
-            <h4>Agregar turno</h4>
+            <h4>Nuevo turno</h4>
             <label className="field">
               <span>Rol</span>
               <select
@@ -488,11 +498,17 @@ const VolunteerShiftsPanel = () => {
                 required
               />
             </label>
-            <button type="submit" className="action-button" disabled={busy}>
-              {busy ? 'Guardando…' : 'Agregar turno'}
-            </button>
+            <div className="panel-actions">
+              <button type="submit" className="primary" disabled={busy}>
+                {busy ? 'Guardando…' : 'Guardar turno'}
+              </button>
+              <button type="button" className="action-button ghost" onClick={() => setAddOpen(false)}>
+                Cancelar
+              </button>
+            </div>
             <p className="field-hint">El turno es el {formatShortDate(dateKeyOf(event.date))}, el día del evento.</p>
           </form>
+          )}
         </>
       )}
     </Panel>

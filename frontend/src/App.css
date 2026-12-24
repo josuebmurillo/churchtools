@@ -7125,3 +7125,38 @@ textarea {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* Ventanas de formulario (FormDialog): fondo sólido y una pista breve bajo el título */
+.modal.form-dialog {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.form-dialog__hint {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Formulario breve de crear (equipo, rol) que se despliega al tocar su botón */
+.inline-create-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.inline-create-form .panel-actions {
+  grid-column: 1 / -1;
+}

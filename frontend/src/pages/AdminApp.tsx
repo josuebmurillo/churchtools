@@ -664,7 +664,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     }
   }
 
-  const handleCreateConsejeria = async (event: FormEvent) => {
+  const handleCreateConsejeria = async (event: FormEvent): Promise<boolean> => {
     event.preventDefault()
     setActionStatus(null)
     try {
@@ -696,8 +696,10 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
       })
       consejerias.refresh()
       setActionStatus(consejeriaForm.id ? 'Consejería actualizada' : 'Consejería creada')
+      return true
     } catch (err) {
       setActionStatus(err instanceof Error ? err.message : 'Error guardando consejería')
+      return false
     }
   }
 
