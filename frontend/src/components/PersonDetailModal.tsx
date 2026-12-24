@@ -16,9 +16,10 @@ type PersonDetailModalProps = {
     courses: string
   } | null
   onClose: () => void
+  onEdit?: () => void
 }
 
-const PersonDetailModal = ({ isOpen, person, onClose }: PersonDetailModalProps) => {
+const PersonDetailModal = ({ isOpen, person, onClose, onEdit }: PersonDetailModalProps) => {
   if (!person) return null
 
   const coursesList =
@@ -32,6 +33,13 @@ const PersonDetailModal = ({ isOpen, person, onClose }: PersonDetailModalProps) 
       title={person.name}
       onClose={onClose}
       size="medium"
+      actions={
+        onEdit ? (
+          <button className="action-button" type="button" onClick={onEdit}>
+            Editar ficha
+          </button>
+        ) : undefined
+      }
     >
       <div className="person-detail-grid">
         <section className="detail-section">

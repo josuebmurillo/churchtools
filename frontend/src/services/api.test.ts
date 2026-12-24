@@ -64,12 +64,12 @@ describe('vistas por rol', () => {
 })
 
 describe('secciones del menú', () => {
-  it('los permisos de escritura no abren una sección', () => {
+  it('editar personas no abre una sección; comunicados sí', () => {
     const permissions = [
       { id: 1, name: 'admin:personas' },
       { id: 2, name: 'admin:comunicados' },
       { id: 3, name: 'admin:mapa' },
     ]
-    expect(getAllowedSections('admin', permissions)).toEqual(['mapa'])
+    expect(getAllowedSections('admin', permissions)).toEqual(['mapa', 'comunicados'])
   })
 })

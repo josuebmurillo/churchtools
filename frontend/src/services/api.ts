@@ -53,7 +53,7 @@ export const MODULE_PERMISSION_OPTIONS: Record<
     { key: 'proveedores', permissionName: 'admin:proveedores', label: 'Proveedores' },
     { key: 'voluntarios', permissionName: 'admin:voluntarios', label: 'Turnos de voluntarios' },
     { key: 'personas', permissionName: 'admin:personas', label: 'Editar personas y grupos', section: false },
-    { key: 'comunicados', permissionName: 'admin:comunicados', label: 'Publicar comunicados', section: false },
+    { key: 'comunicados', permissionName: 'admin:comunicados', label: 'Comunicados' },
   ],
   music: [
     { key: 'general', permissionName: 'music:general', label: 'General' },

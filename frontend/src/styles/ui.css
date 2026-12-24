@@ -236,3 +236,24 @@
     min-height: 44px;
   }
 }
+
+/* ── Formularios de dos columnas y acciones en línea ── */
+.form-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.row-actions.row-actions--inline {
+  flex-direction: row;
+  width: auto;
+}
+
+.row-actions.row-actions--inline .action-button {
+  width: auto;
+}
+
+.rehearsal-notes {
+  display: grid;
+  gap: 6px;
+}

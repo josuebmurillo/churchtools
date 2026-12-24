@@ -45,6 +45,7 @@ import {
   type SongTag,
 } from '../utils/songStatus'
 import SongLibrary from '../components/SongLibrary'
+import RehearsalNotes from '../components/RehearsalNotes'
 
 type MusicAppProps = {
   onLogout: () => void
@@ -199,6 +200,12 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
   const repertoires = useApiData<Repertoire[]>(buildUrl('music', '/repertoires'), [])
   const repertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [])
+  const refreshRepertoires = repertoires.refresh
+  // Al volver a la pestaña se traen las notas y setlists que otros hayan cambiado.
+  useEffect(() => {
+    window.addEventListener('focus', refreshRepertoires)
+    return () => window.removeEventListener('focus', refreshRepertoires)
+  }, [refreshRepertoires])
 
   const [songForm, setSongForm] = useState(EMPTY_SONG_FORM)
   const [uploadingPdf, setUploadingPdf] = useState(false)
@@ -226,7 +233,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [focusedSongId, setFocusedSongId] = useState<number | null>(null)
   const [libraryPracticeSongId, setLibraryPracticeSongId] = useState<number | null>(null)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('event')
-  const [rehearsalNotesByRepertoire, setRehearsalNotesByRepertoire] = useState<Record<string, string>>({})
   const [actionStatus, setActionStatus] = useState<string | null>(null)
   const currentUser = getAuthUser()
   const allowedSections = getAllowedSections('music', currentUser?.permissions ?? []) as MusicSection[]
@@ -635,19 +641,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
     return ''
   }
-
-  useEffect(() => {
-    try {
-      const persisted = localStorage.getItem('music_rehearsal_notes_v1')
-      if (!persisted) return
-      const parsed = JSON.parse(persisted) as unknown
-      if (parsed && typeof parsed === 'object') {
-        setRehearsalNotesByRepertoire(parsed as Record<string, string>)
-      }
-    } catch {
-      setRehearsalNotesByRepertoire({})
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -2253,8 +2246,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     })
   }
 
-  const notesKey = selectedRepertoire ? String(selectedRepertoire.id) : ''
-  const rehearsalNotes = notesKey ? rehearsalNotesByRepertoire[notesKey] ?? '' : ''
   const editingSongId = songForm.id ? Number(songForm.id) : null
   const editingSongStemsCount = editingSongId ? (stemsBySongId.get(editingSongId) ?? []).length : 0
   const isDeletingEditorMultitracks = Boolean(editingSongId && deletingMultitracksSongId === editingSongId)
@@ -2262,16 +2253,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const editorDeleteProgressMessage = isDeletingEditorMultitracks
     ? 'Eliminando stems, guia, mezcla y estructura...'
     : ''
-
-  const updateRehearsalNotes = (value: string) => {
-    if (!notesKey) return
-    const nextNotes = {
-      ...rehearsalNotesByRepertoire,
-      [notesKey]: value,
-    }
-    setRehearsalNotesByRepertoire(nextNotes)
-    localStorage.setItem('music_rehearsal_notes_v1', JSON.stringify(nextNotes))
-  }
 
   const openExternalLink = (url: string) => {
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -3128,17 +3109,13 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
             </div>
           ) : null}
 
-          {showPracticeNavigation ? (
-            <label className="field">
-              Notas rápidas de ensayo
-              <textarea
-                className="input"
-                rows={4}
-                value={rehearsalNotes}
-                onChange={(event) => updateRehearsalNotes(event.target.value)}
-                placeholder="Entradas, cortes, dinámicas, cues..."
-              />
-            </label>
+          {showPracticeNavigation && selectedRepertoire ? (
+            <RehearsalNotes
+              key={selectedRepertoire.id}
+              repertoireId={selectedRepertoire.id}
+              notes={selectedRepertoire.notes ?? ''}
+              onSaved={refreshRepertoires}
+            />
           ) : null}
 
           {showPracticeNavigation ? (

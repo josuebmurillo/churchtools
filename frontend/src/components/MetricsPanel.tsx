@@ -1,3 +1,4 @@
+import '../utils/registerCharts'
 import { confirmAction } from '../utils/confirm'
 import { useMemo, useState, type FormEvent } from 'react'
 import FormDialog from './FormDialog'

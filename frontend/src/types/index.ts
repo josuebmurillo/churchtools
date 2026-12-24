@@ -99,7 +99,7 @@ export type Song = {
   version_year?: string | null
   notes?: string | null
 }
-export type Repertoire = { id: number; event_id: number }
+export type Repertoire = { id: number; event_id: number; notes?: string | null }
 export type RepertoireSong = {
   id: number
   repertoire_id: number

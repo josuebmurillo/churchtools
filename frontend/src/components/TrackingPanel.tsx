@@ -1,11 +1,15 @@
+import '../utils/registerCharts'
 import { Bar, Doughnut } from 'react-chartjs-2'
 import type { ChartData } from 'chart.js'
 import { useMemo, useState } from 'react'
 import GenericTable from './GenericTable'
 import Panel from './Panel'
 import PersonDetailModal from './PersonDetailModal'
+import PersonForm from './PersonForm'
+import type { Person } from '../types'
 
 type TrackingRow = {
+  id: number
   name: string
   ministry: string
   team: string
@@ -33,6 +37,9 @@ type TrackingPanelProps = {
   peopleLoading: boolean
   teamMembersLoading: boolean
   peopleError?: string | null
+  peopleById: Map<number, Person>
+  canEditPeople: boolean
+  onPeopleChanged: () => void
 }
 
 const TrackingPanel = ({
@@ -48,8 +55,13 @@ const TrackingPanel = ({
   peopleLoading,
   teamMembersLoading,
   peopleError,
+  peopleById,
+  canEditPeople,
+  onPeopleChanged,
 }: TrackingPanelProps) => {
   const [selectedRow, setSelectedRow] = useState<TrackingRow | null>(null)
+  // Persona que se edita, 'new' para registrar una, o null si el formulario está cerrado.
+  const [editing, setEditing] = useState<Person | 'new' | null>(null)
   // Abajo siempre: las tarjetas son angostas y a la derecha la leyenda se cortaba.
   const doughnutLegendPosition = 'bottom' as const
 
@@ -61,6 +73,13 @@ const TrackingPanel = ({
         title="Seguimiento de Miembros"
         subtitle="Consulta estado, perfil y participación de cada persona."
         className="module-panel--full"
+        actions={
+          canEditPeople ? (
+            <button className="primary" type="button" onClick={() => setEditing('new')}>
+              + Nueva persona
+            </button>
+          ) : undefined
+        }
       >
         <div className="demo-dashboard">
           <div className="demo-card">
@@ -182,7 +201,22 @@ const TrackingPanel = ({
         isOpen={selectedRow !== null}
         person={selectedRow}
         onClose={() => setSelectedRow(null)}
+        onEdit={
+          canEditPeople && selectedRow
+            ? () => {
+                setEditing(peopleById.get(selectedRow.id) ?? null)
+                setSelectedRow(null)
+              }
+            : undefined
+        }
       />
+      {editing && (
+        <PersonForm
+          person={editing === 'new' ? null : editing}
+          onSaved={onPeopleChanged}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
   )
 }
