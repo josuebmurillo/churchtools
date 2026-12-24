@@ -191,3 +191,47 @@ export const validateMultitrackZip = (file: Pick<File, 'name' | 'size'>): string
   }
   return null
 }
+
+export const parseStructureTimeToSeconds = (timeValue: string) => {
+  const value = timeValue.trim()
+  const match = value.match(/^(\d+):(\d{2}\.\d{3})$/)
+  if (!match) return Number.NaN
+  const minutes = Number(match[1])
+  const seconds = Number(match[2])
+  if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) return Number.NaN
+  return (minutes * 60) + seconds
+}
+
+export const getSectionMarkerLabel = (section: string) => {
+  const raw = section.trim()
+  if (!raw) return '?'
+
+  const knownCodes: Record<string, string> = {
+    i: 'I',
+    v: 'V',
+    c: 'C',
+    p: 'P',
+    pc: 'PC',
+    rf: 'RF',
+    it: 'It',
+    in: 'In',
+    o: 'O',
+  }
+
+  const normalized = raw.toLowerCase()
+  if (knownCodes[normalized]) {
+    return knownCodes[normalized]
+  }
+
+  if (/^v\d+$/i.test(raw)) {
+    return `V${raw.slice(1)}`
+  }
+
+  const words = raw
+    .split(/\s+/)
+    .filter(Boolean)
+
+  if (words.length === 0) return '?'
+  if (words.length === 1) return words[0].slice(0, 1).toUpperCase()
+  return words.map((word) => word.slice(0, 1).toUpperCase()).join('')
+}

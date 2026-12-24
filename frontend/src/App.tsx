@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
-import './App.css'
-import './styles/ui.css'
+import './styles/index.css'
 import ConfirmHost from './components/ConfirmHost'
 import { startDialogFocus } from './utils/dialogFocus'
 import LoginPage from './pages/LoginPage'

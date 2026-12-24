@@ -1228,7 +1228,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             <div className="modal" role="dialog" aria-modal="true" aria-label="Eliminar ministerio" onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
                 <h3>Eliminar ministerio</h3>
-                <button className="action-button ghost" type="button" onClick={closeMinistryDeleteModal} disabled={isDeletingMinistry}>✕</button>
+                <button className="action-button ghost" type="button" onClick={closeMinistryDeleteModal} disabled={isDeletingMinistry} aria-label="Cerrar" data-dialog-close>✕</button>
               </div>
               <p style={{ margin: '8px 0 14px' }}>
                 Se eliminará <strong>{ministryDeleteTarget.name}</strong>

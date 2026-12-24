@@ -1,0 +1,613 @@
+/* En :root (no en .app) para que también apliquen a los modales dibujados en <body>. */
+:root {
+  --glass-surface-strength: 74%;
+  --glass-muted-strength: 70%;
+  --glass-border-strength: 68%;
+  --glass-shadow-strength: 10%;
+  --glass-blur: 20px;
+  --elev-panel:
+    0 6px 18px color-mix(in srgb, var(--text) var(--glass-shadow-strength), transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--surface-muted) 68%, transparent);
+  --elev-card:
+    0 4px 12px color-mix(in srgb, var(--text) 8%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--surface-muted) 62%, transparent);
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+
+.sidebar {
+  background: var(--surface);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.sidebar-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  flex: 1;
+}
+
+.sidebar-toggle {
+  display: none;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+  border-radius: 10px;
+  width: 40px;
+  height: 40px;
+  font-size: 1.2rem;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.brand-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--primary));
+  font-weight: 700;
+  color: #fff;
+}
+
+.brand h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.brand p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+nav button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+nav button.active,
+nav button:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.sidebar-logout {
+  margin-top: auto;
+  width: 100%;
+  justify-content: center;
+}
+
+.main {
+  padding: 32px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.header h2 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.login-password {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.login-password .input {
+  width: 100%;
+  padding-right: 84px;
+}
+
+.login-password__toggle {
+  position: absolute;
+  right: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.login-password__toggle:hover,
+.login-password__toggle:focus-visible {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Inicio de sesión: invitación y pie */
+.login-invitation {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(79, 70, 229, 0.08);
+  border: 1px solid rgba(79, 70, 229, 0.22);
+  font-size: 0.9rem;
+}
+
+.login-invitation span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.login-invitation .login-invitation__warn {
+  margin-top: 0.35rem;
+  color: #b45309;
+  font-size: 0.82rem;
+}
+
+.login-invitation__warn a {
+  font-weight: 600;
+}
+
+.login-footer {
+  margin: 1rem 0 0;
+  text-align: center;
+  font-size: 0.88rem;
+}
+
+.login-footer--muted {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent, #4f46e5);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Invitaciones (Administración → Usuarios) */
+.invitations-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 900px) {
+  .invitations-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.invitation-created {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: 14px;
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.invitation-created p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.invitation-created__link {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.invitation-created__link .input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+.invitation-created code {
+  word-break: break-all;
+}
+
+.invitation-status--pendiente {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: #93c5fd;
+}
+
+.invitation-status--usada {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: #86efac;
+}
+
+.invitation-status--vencida,
+.invitation-status--revocada {
+  opacity: 0.7;
+}
+
+/* Horario propio de la reserva: plegado si el cronograma ya da el horario. */
+.reservation-time-override {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.reservation-time-override > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent, #4f46e5);
+  width: fit-content;
+}
+
+.login-card button.primary[disabled] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.login-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.login-switcher-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.login-switcher .action-button.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  background: radial-gradient(circle at top, rgba(124, 92, 255, 0.12), transparent 40%),
+    var(--surface-muted);
+}
+
+.login-card {
+  width: min(420px, 90vw);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.login-toggle {
+  display: flex;
+  gap: 8px;
+  background: var(--surface-muted);
+  padding: 6px;
+  border-radius: 999px;
+}
+
+.login-toggle .action-button {
+  flex: 1;
+  justify-content: center;
+}
+
+.login-toggle .action-button.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: transparent;
+}
+
+.login-header h1 {
+  margin: 8px 0 4px;
+  font-size: 1.8rem;
+}
+
+.login-header p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.notice--error {
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #b91c1c;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-header h1 {
+  margin: 6px 0 8px;
+  font-size: 2rem;
+}
+
+.kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.75rem;
+  color: var(--primary);
+  margin: 0;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--muted);
+}
+
+.section-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-tabs button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+.section-tabs button.active,
+.section-tabs button:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.primary {
+  border: none;
+  background: var(--primary);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  transition: filter 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.primary:hover {
+  background: var(--primary-dark);
+}
+
+.primary:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.96);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.section-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+/* Sin esto, una columna `1fr` crece hasta el ancho mínimo del contenido (p. ej. el calendario)
+   y en móvil la página se desborda hacia la derecha. */
+.section-grid > * {
+  min-width: 0;
+}
+
+.mini-dashboard {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.mini-card {
+  min-width: 220px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.06);
+  min-width: 0;
+}
+
+.mini-card--wide {
+  min-width: 360px;
+  flex: 1;
+}
+
+.mini-chart {
+  height: 160px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mini-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.mini-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.mini-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.mini-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.mini-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.demo-dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.demo-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.demo-card--donut {
+  justify-items: stretch;
+  text-align: left;
+}
+
+.demo-card--donut .demo-chart {
+  width: min(320px, 100%);
+  margin-inline: auto;
+}
+
+.demo-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.demo-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.demo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.demo-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.demo-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}

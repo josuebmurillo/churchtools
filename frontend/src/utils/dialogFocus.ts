@@ -1,5 +1,6 @@
 // Teclado en las ventanas (cualquier elemento con aria-modal="true"): al abrir, el foco entra; con Tab
-// no se sale a la página de atrás; al cerrar, vuelve al botón que la abrió.
+// no se sale a la página de atrás; con Escape se cierra (botón marcado con data-dialog-close); al
+// cerrar, vuelve al botón que la abrió.
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -31,15 +32,21 @@ export const startDialogFocus = (): (() => void) => {
     if (dialog.contains(document.activeElement)) return
     // Primero un campo para escribir; si no hay, el primer botón que no sea el de cerrar.
     const items = focusables(dialog)
-    const field = items.find((item) => /^(INPUT|SELECT|TEXTAREA)$/.test(item.tagName))
+    // En pantallas táctiles no se entra a un campo: abriría el teclado y taparía la ventana.
+    const touch = window.matchMedia?.('(pointer: coarse)').matches
+    const field = touch ? undefined : items.find((item) => /^(INPUT|SELECT|TEXTAREA)$/.test(item.tagName))
     const action = items.find((item) => item.getAttribute('aria-label') !== 'Cerrar')
     ;(field ?? action ?? items[0])?.focus({ preventScroll: true })
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Tab') return
+    if (event.key !== 'Tab' && event.key !== 'Escape') return
     const dialog = topDialog()
-    if (!dialog) return
+    if (!dialog || event.defaultPrevented) return
+    if (event.key === 'Escape') {
+      dialog.querySelector<HTMLButtonElement>('[data-dialog-close]:not([disabled])')?.click()
+      return
+    }
     const items = focusables(dialog)
     if (!items.length) return
     const first = items[0]
