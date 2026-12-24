@@ -125,7 +125,7 @@ Las migraciones de la base se aplican solas al arrancar el backend ([migraciones
 
 ## Operación
 
-- **Respaldos:** el servicio `db-backup` respalda la base cada día ([respaldos.md](respaldos.md)). Lleva copias fuera del servidor. Los volúmenes `pdfs_data` y `multitracks_data` (charts y audios) no entran en ese respaldo: cópialos aparte o guarda los ZIP originales.
+- **Respaldos:** el servicio `db-backup` respalda la base cada día ([respaldos.md](respaldos.md)). Lleva copias fuera del servidor. También copia los charts y audios subidos a `archivos/`, dentro de la misma carpeta.
 - **Registros:** `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f backend` (o `proxy`, `frontend`...).
 - **Espacio de multipistas viejas:** `docker compose exec backend python -m app.modules.multitracks.compact --dry-run` ([desarrollo.md](desarrollo.md#audio-para-ensayar)).
 - **Alerta si el sitio se cae:** todavía no viene incluida. Un servicio externo gratuito que consulte `https://admin.midominio.org/api/health` cada pocos minutos alcanza.

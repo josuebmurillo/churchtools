@@ -67,7 +67,7 @@ Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en 
 
 ### Agenda e invitados de eventos
 
-- `GET /api/events/my-agenda` y `PUT /api/events/my-agenda/{id}/rsvp` solo piden sesión (`SESSION_ONLY_PATHS`). Devuelven los eventos de la persona vinculada a la cuenta (`users.person_id`, o el mismo correo): generales, de sus ministerios (incluye los ministerios padre de sus equipos), de sus equipos e invitaciones individuales. Responder a un evento al que no está invitada da 403; a uno pasado, 400.
+- `GET /api/events/my-agenda` y `PUT /api/events/my-agenda/{id}/rsvp` solo piden sesión (`SESSION_ONLY_PATHS`). Devuelven los eventos de la persona vinculada a la cuenta (`users.person_id`; el vínculo lo hace un administrador, no basta con tener el mismo correo): generales, de sus ministerios (incluye los ministerios padre de sus equipos), de sus equipos e invitaciones individuales. Responder a un evento al que no está invitada da 403; a uno pasado, 400.
 - `/api/events/event-invitees/{id}` (ver, invitar y quitar invitados individuales) pide `volunteers:eventos`, como el resto del módulo.
 - La audiencia de un evento es `general`, `ministry` (con `ministry_id`) o `team` (con `team_id`; el ministerio se toma del equipo).
 
@@ -81,15 +81,17 @@ Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en 
 
 Quien tiene `admin` ve la administración completa y también "Mi agenda". Quien solo tiene `volunteers` entra a la app de Voluntarios.
 
-## Módulos que exigen sesión (sin permiso concreto para leer)
+## Módulos con permisos distintos para leer y escribir
 
 | Módulo | Leer | Crear / editar / borrar |
 |---|---|---|
-| people, groups | sesión | `admin:personas` |
-| comms | sesión | `admin:comunicados` |
+| people `/people` (directorio) | un permiso de administración que use la lista de personas (resumen, usuarios, ministerios, consejerías, calendario, voluntarios, mapa, turnos) o de los de abajo | `admin:personas` |
+| people, lo demás (membresías, discipulado, asistencia) | `admin:personas`, `admin:seguimiento` o `admin:metricas` | `admin:personas` |
+| groups | los mismos o `admin:ministerios` | `admin:personas` |
+| comms | `admin:comunicados` | `admin:comunicados` |
 | pdfs, multitracks | sesión | `music:canciones` |
 
-Piden un token válido (401 si falta o es inválido). `/health` sigue público. La escritura se define en `WRITE_PERMISSIONS`; así un voluntario con sesión puede leer, pero no cambiar ni borrar fichas. Los permisos `admin:personas` y `admin:comunicados` no abren una sección del menú: se dan en Usuarios, dentro de Administración. La cuenta `admin` y la primera cuenta de una instalación nueva los reciben solas.
+Piden un token válido (401 si falta o es inválido). `/health` sigue público. La lectura se define en `READ_PERMISSIONS` y la escritura en `WRITE_PERMISSIONS`; un voluntario con sesión no ve el directorio de personas ni los comunicados ajenos: usa las rutas personales de arriba. `admin:comunicados` abre la sección Comunicados. `admin:personas` no abre una sección: agrega **+ Nueva persona** y **Editar ficha** en Seguimiento. La cuenta `admin` y la primera cuenta de una instalación nueva los reciben solas.
 
 ## Archivos con URL firmada (PDF y audio)
 
@@ -114,6 +116,19 @@ Nadie puede registrarse por su cuenta. Las cuentas se crean de dos formas:
 **Excepción, primera cuenta:** en una instalación sin ninguna cuenta (`GET /api/security/auth/setup-status` → `needs_setup: true`), la pantalla de inicio ofrece crear la cuenta de administración sin invitación. Queda con los roles `admin` y `music` y todos los permisos.
 
 El enlace de invitación apunta a la app que corresponde: una invitación solo para Músicos abre la app de músicos. Las direcciones salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` (ver [desarrollo](desarrollo.md)).
+
+## Seguridad de las cuentas
+
+- La contraseña lleva al menos 8 caracteres.
+- Tras 8 intentos fallidos en 15 minutos hay que esperar un minuto entre intentos (`429`).
+- Los nombres `admin`, `administrador`, `root` y similares están reservados: no se pueden elegir al registrarse.
+- Solo un administrador vincula una cuenta con una ficha de persona.
+- La última cuenta con rol `admin` no se puede borrar, desactivar ni dejar sin ese rol.
+- Pruebas: `backend/tests/test_account_security.py`.
+
+## Notas de ensayo
+
+`PUT /api/music/repertoires/{id}/notes` guarda las notas del equipo para un culto. Lleva el texto nuevo (`notes`) y el que se tenía a la vista (`previous`); si otra persona las cambió mientras tanto responde `409` y la app ofrece juntar los dos textos. Pruebas: `backend/tests/test_rehearsal_notes.py`.
 
 ## Líderes de equipo desde Voluntarios
 
