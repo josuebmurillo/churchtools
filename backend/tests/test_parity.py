@@ -77,6 +77,7 @@ def test_no_unexpected_business_routes():
         ("GET", "/api/music/band-schedule/me"),
         ("POST", "/api/music/band-schedule/suggest"),
         ("PUT", "/api/music/band-schedule/{event_id}"),
+        ("PUT", "/api/music/repertoires/{repertoire_id}/notes"),
         # Avance de la carga de un ZIP de multipistas.
         ("GET", "/api/multitracks/songs/{song_id}/upload-status"),
     }

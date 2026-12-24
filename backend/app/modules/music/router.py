@@ -1,7 +1,7 @@
 from typing import Literal, Optional, get_args
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, field_serializer, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 from sqlalchemy import Column, Integer, String, Text, func, inspect, text
 from sqlalchemy.orm import declarative_base
 
@@ -51,6 +51,8 @@ class RepertoireModel(Base):
     __tablename__ = "repertoires"
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(Integer, nullable=False, index=True)
+    # Notas del ensayo: las ve y las edita todo el equipo.
+    notes = Column(Text, nullable=True)
 
 
 class RepertoireSongModel(Base):
@@ -158,7 +160,14 @@ class RepertoireCreate(BaseModel):
 
 class Repertoire(RepertoireCreate):
     id: int
+    notes: Optional[str] = None
     model_config = ConfigDict(from_attributes=True)
+
+
+class RepertoireNotes(BaseModel):
+    notes: str = Field(max_length=5000)
+    # Lo que se veía al empezar a escribir: si otra persona guardó mientras tanto, no se pisa.
+    previous: str = ""
 
 
 class RepertoireSongCreate(BaseModel):
@@ -422,6 +431,21 @@ def update_repertoire(repertoire_id: int, payload: RepertoireCreate):
             raise HTTPException(status_code=404, detail="Ese setlist no existe.")
         for key, value in payload.dict().items():
             setattr(repertoire, key, value)
+        db.commit()
+        db.refresh(repertoire)
+        return repertoire
+
+
+@router.put("/repertoires/{repertoire_id}/notes", response_model=Repertoire)
+def update_repertoire_notes(repertoire_id: int, payload: RepertoireNotes):
+    with SessionLocal() as db:
+        repertoire = db.query(RepertoireModel).filter_by(id=repertoire_id).with_for_update().first()
+        if not repertoire:
+            raise HTTPException(status_code=404, detail="Ese setlist no existe.")
+        current = repertoire.notes or ""
+        if current not in (payload.previous.strip(), payload.notes.strip()):
+            raise HTTPException(status_code=409, detail="Alguien más cambió estas notas mientras escribías.")
+        repertoire.notes = payload.notes.strip() or None
         db.commit()
         db.refresh(repertoire)
         return repertoire
