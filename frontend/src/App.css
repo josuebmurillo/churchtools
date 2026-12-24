@@ -7160,3 +7160,104 @@ textarea {
 .inline-create-form .panel-actions {
   grid-column: 1 / -1;
 }
+
+/* App de Voluntarios: comunicados, mis equipos y consejería */
+.volunteer-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.volunteer-header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.volunteer-subtitle {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+}
+
+.volunteer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.volunteer-list--teams {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.volunteer-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.volunteer-card small {
+  color: var(--muted);
+}
+
+.volunteer-card__head,
+.volunteer-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.volunteer-card__body {
+  margin: 0;
+  white-space: pre-line;
+  line-height: 1.45;
+}
+
+.volunteer-tag {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.volunteer-tag.is-leader {
+  background: rgba(47, 133, 90, 0.12);
+  border-color: rgba(47, 133, 90, 0.35);
+  color: #2f855a;
+}
+
+.volunteer-tag.is-pending {
+  background: rgba(234, 179, 8, 0.15);
+  border-color: rgba(234, 179, 8, 0.4);
+  color: #a16207;
+}
+
+.volunteer-roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.volunteer-roster li {
+  display: grid;
+  grid-template-columns: 1fr minmax(140px, 200px);
+  align-items: center;
+  gap: 12px;
+}
+
+.form-dialog .form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}

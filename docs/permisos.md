@@ -20,7 +20,9 @@ Las reglas se definen en `backend/app/core/permissions.py` (`PROTECTED_MODULE_PE
 | reports | todas | `admin:metricas` |
 | vendors | todas | `admin:proveedores` |
 | events | todas | `volunteers:eventos` |
-| events | `/my-agenda` | sesión (sin permiso): cada persona ve y responde sus propios eventos |
+| events | `/my-agenda` | sesión (sin permiso): cada persona ve y responde sus propios eventos; quien lidera un equipo crea eventos para él y cambia los roles de sus integrantes |
+| comms | `/my-announcements`, `/my-teams` | sesión (sin permiso): comunicados que le tocan a la persona; quien lidera un equipo publica para él |
+| consejeria | `/my-requests` | sesión (sin permiso): la persona pide una consejería para sí misma y ve en qué va |
 | volunteers | `/volunteer-roles` | `volunteers:eventos` |
 | volunteers | `/shifts` | `volunteers:turnos` |
 | volunteers | `/shift-assignments` | `volunteers:asignaciones` |
@@ -75,9 +77,9 @@ Los músicos necesitan ver los cultos para armar el setlist y ensayar. `GET` en 
 |---|---|---|
 | `admin` (o `administracion`) | Administración | app de administración |
 | `music` (o `musica`, `musicos`) | Músicos | app de músicos |
-| `volunteers` (o `voluntarios`) | Voluntarios: solo "Mi agenda" | app de administración |
+| `volunteers` (o `voluntarios`) | Voluntarios: Mi agenda, Comunicados, Mis equipos y Consejería | app de voluntarios |
 
-Quien tiene `admin` ve la administración completa y también "Mi agenda". Quien solo tiene `volunteers` ve únicamente su agenda.
+Quien tiene `admin` ve la administración completa y también "Mi agenda". Quien solo tiene `volunteers` entra a la app de Voluntarios.
 
 ## Módulos que exigen sesión (sin permiso concreto para leer)
 
@@ -113,7 +115,19 @@ Nadie puede registrarse por su cuenta. Las cuentas se crean de dos formas:
 
 El enlace de invitación apunta a la app que corresponde: una invitación solo para Músicos abre la app de músicos. Las direcciones salen de `ADMIN_APP_URL` y `MUSIC_APP_URL` (ver [desarrollo](desarrollo.md)).
 
-Pruebas: `backend/tests/test_invitations.py`, `backend/tests/test_event_audience.py` (agenda e invitados) y `backend/tests/test_session.py` (renovación de sesión).
+## Líderes de equipo desde Voluntarios
+
+Quien tiene en un equipo un rol cuyo nombre contiene "Líder" o "Coordinador" (`ministries/leadership.py`) lidera ese equipo. Una persona puede liderar varios equipos y servir en otros; cada acción se revisa equipo por equipo:
+
+- `POST /api/events/my-agenda/team-events`: crea un evento con alcance de equipo (lo ven sus integrantes en "Mi agenda" y responden). Fecha pasada → 400; equipo que no lidera → 403. `GET` lista los próximos con cuántos confirmaron; `DELETE` lo borra.
+- `POST /api/comms/my-teams/announcements`: comunicado para el equipo. Solo quien lidera ese equipo lo publica o lo borra.
+- `GET /api/events/my-agenda/teams/{id}/members` y `PUT .../members/{member_id}`: cambia el rol de un integrante a uno de los roles del ministerio. No puede cambiar su propio rol (400), para que el equipo no se quede sin líder por error.
+
+## Solicitudes de consejería
+
+`POST /api/consejeria/my-requests` crea una consejería en estado `solicitada`, sin consejero, para la persona vinculada a la cuenta. Solo puede tener una solicitud esperando (409). `GET` devuelve sus solicitudes sin las observaciones del consejero. En Administración → Consejerías aparece "Sin asignar"; al elegir consejero pasa a abierta.
+
+Pruebas: `backend/tests/test_volunteer_leaders.py`, `backend/tests/test_invitations.py`, `backend/tests/test_event_audience.py` (agenda e invitados) y `backend/tests/test_session.py` (renovación de sesión).
 
 ## Permisos de administración
 

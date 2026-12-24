@@ -1,6 +1,7 @@
 import { dateKeyOf } from './calendar'
 
 const ESTADO_LABELS: Record<string, string> = {
+  solicitada: 'Solicitada',
   abierta: 'Abierta',
   en_proceso: 'En proceso',
   cerrada: 'Cerrada',

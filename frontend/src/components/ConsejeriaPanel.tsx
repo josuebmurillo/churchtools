@@ -72,7 +72,9 @@ const ConsejeriaPanel = ({
       fecha: formatConsejeriaDate(item.fecha),
       solicitante:
         peopleById.get(item.solicitante_person_id)?.name ?? `#${item.solicitante_person_id}`,
-      consejero: peopleById.get(item.consejero_person_id)?.name ?? `#${item.consejero_person_id}`,
+      consejero: item.consejero_person_id
+        ? peopleById.get(item.consejero_person_id)?.name ?? `#${item.consejero_person_id}`
+        : 'Sin asignar',
       motivo: item.motivo,
       estado: estadoLabel(item.estado),
       observaciones: item.observaciones ?? '—',
@@ -170,9 +172,15 @@ const ConsejeriaPanel = ({
                   className="input"
                   value={consejeriaForm.consejero_person_id}
                   onChange={(event) =>
-                    setConsejeriaForm({ ...consejeriaForm, consejero_person_id: event.target.value })
+                    setConsejeriaForm({
+                      ...consejeriaForm,
+                      consejero_person_id: event.target.value,
+                      // Al asignar consejero a una solicitud, pasa a abierta.
+                      estado:
+                        consejeriaForm.estado === 'solicitada' && event.target.value ? 'abierta' : consejeriaForm.estado,
+                    })
                   }
-                  required
+                  required={!['solicitada', 'cerrada'].includes(consejeriaForm.estado)}
                 >
                   <option value="">Selecciona un consejero</option>
                   {serverPeople.map((person) => (
@@ -222,6 +230,7 @@ const ConsejeriaPanel = ({
                   value={consejeriaForm.estado}
                   onChange={(event) => setConsejeriaForm({ ...consejeriaForm, estado: event.target.value })}
                 >
+                  <option value="solicitada">Solicitada (sin consejero)</option>
                   <option value="abierta">Abierta</option>
                   <option value="en_proceso">En proceso</option>
                   <option value="cerrada">Cerrada</option>
@@ -251,7 +260,9 @@ const ConsejeriaPanel = ({
         }
         consejeroName={
           selectedConsejeria
-            ? peopleById.get(selectedConsejeria.consejero_person_id)?.name ?? 'Desconocido'
+            ? selectedConsejeria.consejero_person_id
+              ? peopleById.get(selectedConsejeria.consejero_person_id)?.name ?? 'Desconocido'
+              : 'Sin asignar'
             : ''
         }
         onClose={() => setSelectedConsejeria(null)}

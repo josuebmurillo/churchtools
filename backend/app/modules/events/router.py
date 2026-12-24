@@ -449,7 +449,7 @@ def now_iso() -> str:
 
 
 def labelled(kind: str, name: str) -> str:
-    """"Equipo Alabanza"; si el nombre ya empieza con el tipo ("Equipo Jóvenes"), no se repite."""
+    """ "Equipo Alabanza"; si el nombre ya empieza con el tipo ("Equipo Jóvenes"), no se repite."""
     name = (name or "").strip()
     if not name:
         return kind
@@ -555,14 +555,15 @@ def person_scope_reasons(db, person_id: int, events: list[EventModel]) -> dict[i
     # está en los eventos del ministerio de arriba.
     team_ministries = {t.ministry_id for t in teams.values() if t.ministry_id is not None}
     ministry_ids = ministry_ancestors(db, team_ministries) if team_ministries else set()
-    ministry_names = {
-        m.id: m.name
-        for m in db.query(ministries.MinistryModel).filter(ministries.MinistryModel.id.in_(ministry_ids))
-    } if ministry_ids else {}
-    guest_events = {
-        g.event_id
-        for g in db.query(EventGuestModel).filter_by(person_id=person_id).all()
-    }
+    ministry_names = (
+        {
+            m.id: m.name
+            for m in db.query(ministries.MinistryModel).filter(ministries.MinistryModel.id.in_(ministry_ids))
+        }
+        if ministry_ids
+        else {}
+    )
+    guest_events = {g.event_id for g in db.query(EventGuestModel).filter_by(person_id=person_id).all()}
     shifts = person_shifts(db, person_id)
 
     result: dict[int, list[str]] = {}
@@ -666,10 +667,7 @@ def my_agenda(current_user: UserModel = Depends(get_current_user)):
         events = [e for e in db.query(EventModel).all() if e.date and e.date[:10] >= since]
         reasons = person_scope_reasons(db, person_id, events)
         invited = [e for e in events if e.id in reasons]
-        rsvps = {
-            r.event_id: r
-            for r in db.query(EventRsvpModel).filter_by(person_id=person_id).all()
-        }
+        rsvps = {r.event_id: r for r in db.query(EventRsvpModel).filter_by(person_id=person_id).all()}
         schedules = schedules_by_event(db, [e.id for e in invited])
         shifts = person_shifts(db, person_id)
         labels = {e.id: audience_label(db, e) for e in invited}
@@ -829,3 +827,222 @@ def remove_event_guest(event_id: int, person_id: int):
             db.query(EventRsvpModel).filter_by(event_id=event_id, person_id=person_id).delete()
         db.commit()
         return build_invitee_list(db, event) if event else {"deleted": True}
+
+
+# ---------------------------------------------------------------------------
+# Líderes de equipo, desde la app de Voluntarios
+# ---------------------------------------------------------------------------
+# Quien lidera un equipo (rol "Líder" o "Coordinador" en ese equipo, ver ministries/leadership.py)
+# crea y borra eventos para su equipo sin entrar a Administración. Solo para sus equipos: si lidera
+# uno y es voluntario en otro, solo el primero.
+
+
+class TeamEventPayload(BaseModel):
+    team_id: int
+    name: str = Field(min_length=1, max_length=120)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    time: Optional[str] = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
+def _linked_person_or_400(user: UserModel) -> int:
+    person_id = person_for_user(user)
+    if person_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Tu cuenta no está vinculada a una persona. Pide a un administrador que la vincule.",
+        )
+    return person_id
+
+
+@router.get("/my-agenda/teams")
+def my_teams(current_user: UserModel = Depends(get_current_user)):
+    """Los equipos de la persona, con su rol en cada uno y cuáles lidera."""
+    from app.modules.ministries.leadership import person_teams
+
+    person_id = person_for_user(current_user)
+    if person_id is None:
+        return {"linked": False, "person_id": None, "teams": [], "leads_any": False}
+    with SessionLocal() as db:
+        teams = person_teams(db, person_id)
+    return {
+        "linked": True,
+        "person_id": person_id,
+        "teams": teams,
+        "leads_any": any(team["leads"] for team in teams),
+    }
+
+
+def _team_event_item(db, event: EventModel, team_names: dict[int, str]) -> dict:
+    invitees = build_invitee_list(db, event)["invitees"]
+    counts = {"invitados": len(invitees), "confirmado": 0, "tal_vez": 0, "no_asiste": 0}
+    for invitee in invitees:
+        if invitee["rsvp"] in counts:
+            counts[invitee["rsvp"]] += 1
+    return {
+        "id": event.id,
+        "name": event.name,
+        "date": event.date,
+        "note": event.schedule,
+        "team_id": event.team_id,
+        "team_name": team_names.get(event.team_id, ""),
+        "counts": counts,
+    }
+
+
+@router.get("/my-agenda/team-events")
+def my_team_events(current_user: UserModel = Depends(get_current_user)):
+    """Próximos eventos de los equipos que lidera la persona, con cuántos confirmaron."""
+    from app.modules.ministries.leadership import person_teams
+
+    person_id = person_for_user(current_user)
+    if person_id is None:
+        return []
+    today = local_today()
+    with SessionLocal() as db:
+        led = {team["team_id"]: team["team_name"] for team in person_teams(db, person_id) if team["leads"]}
+        if not led:
+            return []
+        events = (
+            db.query(EventModel)
+            .filter(EventModel.audience == "team", EventModel.team_id.in_(list(led)))
+            .all()
+        )
+        upcoming = sorted((e for e in events if e.date and e.date[:10] >= today), key=lambda e: e.date)
+        return [_team_event_item(db, event, led) for event in upcoming]
+
+
+@router.post("/my-agenda/team-events")
+def create_team_event(payload: TeamEventPayload, current_user: UserModel = Depends(get_current_user)):
+    from app.modules.ministries.leadership import led_team_ids
+    from app.modules.ministries.router import TeamModel
+
+    person_id = _linked_person_or_400(current_user)
+    if payload.date < local_today():
+        raise HTTPException(status_code=400, detail="Elige una fecha de hoy en adelante.")
+    with SessionLocal() as db:
+        if payload.team_id not in led_team_ids(db, person_id):
+            raise HTTPException(
+                status_code=403, detail="Solo puedes crear eventos para los equipos que lideras."
+            )
+        team = db.get(TeamModel, payload.team_id)
+        event = EventModel(
+            name=payload.name.strip(),
+            date=f"{payload.date}T{payload.time or '00:00'}:00",
+            ministry_id=team.ministry_id if team else None,
+            schedule=(payload.note or "").strip() or None,
+            is_worship=False,
+            audience="team",
+            team_id=payload.team_id,
+        )
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+        return _team_event_item(db, event, {payload.team_id: team.name if team else ""})
+
+
+@router.delete("/my-agenda/team-events/{event_id}")
+def delete_team_event(event_id: int, current_user: UserModel = Depends(get_current_user)):
+    from app.modules.ministries.leadership import led_team_ids
+
+    person_id = _linked_person_or_400(current_user)
+    with SessionLocal() as db:
+        event = db.get(EventModel, event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
+        if event.audience != "team" or event.team_id not in led_team_ids(db, person_id):
+            raise HTTPException(
+                status_code=403, detail="Solo puedes borrar eventos de los equipos que lideras."
+            )
+    return delete_event(event_id)
+
+
+class MemberRolePayload(BaseModel):
+    role_id: Optional[int] = None
+
+
+def _led_team_or_403(db, person_id: int, team_id: int):
+    from app.modules.ministries.leadership import led_team_ids
+    from app.modules.ministries.router import TeamModel
+
+    if team_id not in led_team_ids(db, person_id):
+        raise HTTPException(status_code=403, detail="Solo puedes ver y ajustar los equipos que lideras.")
+    team = db.get(TeamModel, team_id)
+    if not team:
+        raise HTTPException(status_code=404, detail="Ese equipo ya no existe.")
+    return team
+
+
+def _team_roster(db, team) -> dict:
+    from app.modules.ministries.router import TeamMemberModel, TeamRoleModel
+    from app.modules.people.router import PersonModel
+
+    members = db.query(TeamMemberModel).filter_by(team_id=team.id).all()
+    roles = (
+        db.query(TeamRoleModel)
+        .filter(TeamRoleModel.ministry_id == team.ministry_id)
+        .order_by(TeamRoleModel.level.is_(None), TeamRoleModel.level, TeamRoleModel.name)
+        .all()
+    )
+    role_names = {role.id: role.name for role in roles}
+    people = {
+        p.id: p.name
+        for p in db.query(PersonModel).filter(PersonModel.id.in_([m.person_id for m in members] or [0]))
+    }
+    roster = [
+        {
+            "member_id": m.id,
+            "person_id": m.person_id,
+            "name": people.get(m.person_id, f"Persona {m.person_id}"),
+            "role_id": m.role_id,
+            "role": role_names.get(m.role_id),
+            "estado": m.estado,
+        }
+        for m in members
+    ]
+    roster.sort(key=lambda item: item["name"].lower())
+    return {
+        "team_id": team.id,
+        "team_name": team.name,
+        "roles": [{"id": role.id, "name": role.name} for role in roles],
+        "members": roster,
+    }
+
+
+@router.get("/my-agenda/teams/{team_id}/members")
+def my_team_members(team_id: int, current_user: UserModel = Depends(get_current_user)):
+    """Integrantes de un equipo que lidera la persona, con su rol, y los roles que puede asignar."""
+    person_id = _linked_person_or_400(current_user)
+    with SessionLocal() as db:
+        return _team_roster(db, _led_team_or_403(db, person_id, team_id))
+
+
+@router.put("/my-agenda/teams/{team_id}/members/{member_id}")
+def set_member_role(
+    team_id: int,
+    member_id: int,
+    payload: MemberRolePayload,
+    current_user: UserModel = Depends(get_current_user),
+):
+    """El líder cambia el rol de alguien de su equipo. No el suyo: así el equipo no se queda sin líder
+    por un error; eso lo hace otro líder o Administración."""
+    from app.modules.ministries.router import TeamMemberModel, TeamRoleModel
+
+    person_id = _linked_person_or_400(current_user)
+    with SessionLocal() as db:
+        team = _led_team_or_403(db, person_id, team_id)
+        member = db.get(TeamMemberModel, member_id)
+        if not member or member.team_id != team_id:
+            raise HTTPException(status_code=404, detail="Esa persona no está en el equipo.")
+        if member.person_id == person_id:
+            raise HTTPException(
+                status_code=400,
+                detail="No puedes cambiar tu propio rol. Pídelo a otro líder del equipo o a Administración.",
+            )
+        if payload.role_id is not None:
+            role = db.get(TeamRoleModel, payload.role_id)
+            if not role or (role.ministry_id and role.ministry_id != team.ministry_id):
+                raise HTTPException(status_code=400, detail="Ese rol no es de este ministerio.")
+        member.role_id = payload.role_id
+        db.commit()
+        return _team_roster(db, team)

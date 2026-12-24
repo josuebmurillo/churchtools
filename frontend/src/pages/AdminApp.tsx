@@ -670,7 +670,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     try {
       const payload = {
         solicitante_person_id: Number(consejeriaForm.solicitante_person_id),
-        consejero_person_id: Number(consejeriaForm.consejero_person_id),
+        consejero_person_id: consejeriaForm.consejero_person_id ? Number(consejeriaForm.consejero_person_id) : null,
         fecha: consejeriaForm.fecha,
         motivo: consejeriaForm.motivo,
         observaciones: consejeriaForm.observaciones || null,
@@ -709,7 +709,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     setConsejeriaForm({
       id: String(item.id),
       solicitante_person_id: String(item.solicitante_person_id),
-      consejero_person_id: String(item.consejero_person_id),
+      consejero_person_id: item.consejero_person_id ? String(item.consejero_person_id) : '',
       fecha: item.fecha,
       motivo: item.motivo,
       observaciones: item.observaciones ?? '',
