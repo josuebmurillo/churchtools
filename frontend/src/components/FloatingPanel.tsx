@@ -32,13 +32,14 @@ const FloatingPanel = ({
 
   return (
     <div className="floating-panel__backdrop" onClick={handleBackdropClick}>
-      <div className={`floating-panel floating-panel--${size}`}>
+      <div className={`floating-panel floating-panel--${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="floating-panel__header">
           <h2 className="floating-panel__title">{title}</h2>
           <div className="floating-panel__actions">
             {actions}
             <button
               className="floating-panel__close"
+              data-dialog-close
               onClick={onClose}
               aria-label="Cerrar"
               type="button"

@@ -1,0 +1,238 @@
+/* Piezas compartidas por las tres apps: tablas, buscador en lista, confirmaciones, mapa y calendario. */
+
+/* ── Tablas: columnas parejas; en celular cada fila es una tarjeta ── */
+.data-table .module-table__inner {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.data-table .table-header,
+.data-table .table-row:not(.loading) {
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+}
+
+.data-table--actions .table-header,
+.data-table--actions .table-row:not(.loading) {
+  grid-template-columns: repeat(calc(var(--cols) - 1), minmax(0, 1fr)) minmax(172px, max-content);
+}
+
+.data-table .table-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.data-table .table-row .row-actions {
+  flex-direction: row;
+  flex-wrap: nowrap;
+}
+
+.table-more {
+  justify-self: center;
+  margin: 12px auto 0;
+  display: block;
+}
+
+@media (max-width: 900px) {
+  .data-table .table-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .data-table .table-row:not(.loading) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 12px 14px;
+  }
+
+  .data-table .table-row > span[data-label] {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr);
+    gap: 10px;
+    align-items: baseline;
+  }
+
+  .data-table .table-row > span[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .data-table .table-row > span[data-label]:first-child {
+    font-weight: 600;
+  }
+
+  .data-table .table-row > span[data-label='Acciones'],
+  .data-table .table-row > span[data-label='Detalle'] {
+    display: block;
+    margin-top: 6px;
+  }
+
+  .data-table .table-row > span[data-label='Acciones']::before,
+  .data-table .table-row > span[data-label='Detalle']::before {
+    content: none;
+  }
+
+  .data-table .action-button {
+    min-height: 44px;
+  }
+}
+
+/* ── Lista con buscador ── */
+.search-select {
+  position: relative;
+}
+
+.search-select__list {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.search-select__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.search-select__list li.is-active {
+  background: var(--surface-muted);
+}
+
+.search-select__list li[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.search-select__list small,
+.search-select__list .search-select__empty {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.search-select__list .search-select__empty {
+  cursor: default;
+}
+
+/* ── Confirmar ── */
+.modal-backdrop--top {
+  z-index: 1400;
+}
+
+.confirm-dialog {
+  max-width: 420px;
+}
+
+.confirm-dialog p {
+  margin: 0 0 18px;
+  white-space: pre-line;
+}
+
+.confirm-dialog .row-actions {
+  justify-content: flex-end;
+}
+
+/* ── Mapa: ministerios en bloques que se acomodan al ancho, con lo suyo adentro ── */
+.org-chart {
+  overflow: visible;
+}
+
+.org-chart ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 12px;
+  width: auto;
+  padding: 0;
+}
+
+.org-chart .org-children {
+  margin-top: 12px;
+}
+
+.org-chart li,
+.org-chart li:only-child {
+  display: block;
+  padding: 0;
+}
+
+.org-chart li::before,
+.org-chart li::after,
+.org-chart ul ul::before {
+  content: none;
+}
+
+.org-chart .org-children .org-children {
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.org-chart .org-card {
+  max-width: 100%;
+}
+
+/* ── Calendario ── */
+.calendar-day__weekday,
+.calendar-empty-month {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .calendar-main {
+    overflow-x: visible;
+  }
+
+  .calendar-grid {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calendar-grid__header,
+  .calendar-day--empty,
+  .calendar-day--free:not(.calendar-day--today) {
+    display: none;
+  }
+
+  .calendar-day {
+    min-height: 0;
+  }
+
+  .calendar-day__weekday,
+  .calendar-empty-month {
+    display: inline;
+  }
+
+  .calendar-event {
+    font-size: 0.95rem;
+    padding: 10px 12px;
+  }
+
+  .calendar-event small {
+    font-size: 0.82rem;
+  }
+
+  .calendar-toolbar .action-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

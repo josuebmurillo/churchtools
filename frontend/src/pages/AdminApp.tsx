@@ -1,3 +1,4 @@
+import { useSectionHash } from '../hooks/useSectionHash'
 import { useMemo, useState, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
 import {
@@ -247,7 +248,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
   const moduleSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
   // "Mi agenda" no pide permiso: cada persona ve sus propias invitaciones.
   const allowedSections: AdminSection[] = [...moduleSections, 'agenda']
-  const [activeSection, setActiveSection] = useState<AdminSection>(allowedSections[0] ?? 'resumen')
+  const [activeSection, setActiveSection] = useSectionHash<AdminSection>(allowedSections, allowedSections[0] ?? 'resumen')
   const handleSectionChange = (section: AdminSection) => {
     if (allowedSections.includes(section)) {
       setActiveSection(section)
@@ -1258,7 +1259,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
         {ministryDeleteTarget && ministryDeletePreview && (
           <div className="modal-backdrop" onClick={closeMinistryDeleteModal}>
-            <div className="modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+            <div className="modal" role="dialog" aria-modal="true" aria-label="Eliminar ministerio" onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
                 <h3>Eliminar ministerio</h3>
                 <button className="action-button ghost" type="button" onClick={closeMinistryDeleteModal} disabled={isDeletingMinistry}>✕</button>

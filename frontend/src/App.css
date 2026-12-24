@@ -920,53 +920,12 @@ nav button:hover {
   min-width: max(640px, 100%);
 }
 
-.volunteer-roles-table .module-table__inner {
-  min-width: min(640px, 100%);
-}
-
 .table-header,
 .table-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
   align-items: center;
-}
-
-.volunteer-roles-table .table-header,
-.volunteer-roles-table .table-row {
-  grid-template-columns: minmax(140px, 1.1fr) minmax(140px, 1fr) minmax(90px, 0.7fr) auto;
-}
-
-.admin-users-table .table-header,
-.admin-users-table .table-row {
-  grid-template-columns: minmax(84px, 1fr) minmax(120px, 1.3fr) minmax(118px, 1fr) minmax(70px, 0.6fr) max-content;
-}
-
-.tracking-members-table .table-header,
-.tracking-members-table .table-row {
-  grid-template-columns: minmax(160px, 1.2fr) minmax(140px, 1fr) minmax(130px, 1fr) minmax(130px, 1fr) auto;
-}
-
-.metrics-attendance-table .table-header,
-.metrics-attendance-table .table-row,
-.metrics-participation-table .table-header,
-.metrics-participation-table .table-row {
-  grid-template-columns: minmax(110px, 0.9fr) minmax(160px, 1.1fr) minmax(110px, 0.9fr) minmax(110px, 0.9fr) auto;
-}
-
-.ministry-table .table-header,
-.ministry-table .table-row {
-  grid-template-columns: minmax(200px, 1.4fr) minmax(200px, 1.2fr) minmax(180px, 1fr) auto;
-}
-
-.ministry-table .row-actions {
-  justify-self: end;
-  flex-wrap: nowrap;
-}
-
-.ministry-table .input-inline {
-  width: 100%;
-  min-width: 140px;
 }
 
 .ministry-grid {
@@ -1574,87 +1533,6 @@ nav button:hover {
   border-radius: 12px;
   padding: 10px 12px;
   color: var(--text);
-}
-
-@media (max-width: 720px) {
-  .volunteer-roles-table .module-table__inner {
-    min-width: 100%;
-  }
-
-  .admin-users-table .module-table__inner,
-  .tracking-members-table .module-table__inner,
-  .metrics-attendance-table .module-table__inner,
-  .metrics-participation-table .module-table__inner {
-    min-width: 100%;
-  }
-
-  .volunteer-roles-table .table-header,
-  .volunteer-roles-table .table-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .volunteer-roles-table .table-header span:nth-child(3),
-  .volunteer-roles-table .table-row span:nth-child(3),
-  .volunteer-roles-table .table-header span:nth-child(4) {
-    display: none;
-  }
-
-  .volunteer-roles-table .table-row span:nth-child(4) {
-    grid-column: 1 / -1;
-  }
-
-  .volunteer-roles-table .row-actions {
-    justify-content: flex-start;
-  }
-
-  .admin-users-table .table-header,
-  .admin-users-table .table-row,
-  .tracking-members-table .table-header,
-  .tracking-members-table .table-row,
-  .metrics-attendance-table .table-header,
-  .metrics-attendance-table .table-row,
-  .metrics-participation-table .table-header,
-  .metrics-participation-table .table-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .admin-users-table .table-header span:nth-child(2),
-  .admin-users-table .table-row span:nth-child(2),
-  .admin-users-table .table-header span:nth-child(4),
-  .admin-users-table .table-row span:nth-child(4),
-  .tracking-members-table .table-header span:nth-child(3),
-  .tracking-members-table .table-row span:nth-child(3),
-  .tracking-members-table .table-header span:nth-child(4),
-  .tracking-members-table .table-row span:nth-child(4),
-  .metrics-attendance-table .table-header span:nth-child(2),
-  .metrics-attendance-table .table-row span:nth-child(2),
-  .metrics-participation-table .table-header span:nth-child(2),
-  .metrics-participation-table .table-row span:nth-child(2) {
-    display: none;
-  }
-
-  .admin-users-table .table-header span:nth-child(5),
-  .tracking-members-table .table-header span:nth-child(5),
-  .metrics-attendance-table .table-header span:nth-child(5),
-  .metrics-participation-table .table-header span:nth-child(5) {
-    display: none;
-  }
-
-  .admin-users-table .table-row span:nth-child(5),
-  .tracking-members-table .table-row span:nth-child(5),
-  .metrics-attendance-table .table-row span:nth-child(5),
-  .metrics-participation-table .table-row span:nth-child(5) {
-    grid-column: 1 / -1;
-  }
-
-  .admin-users-table .row-actions,
-  .tracking-members-table .row-actions,
-  .metrics-attendance-table .row-actions,
-  .metrics-participation-table .row-actions {
-    justify-content: flex-start;
-  }
 }
 
 .table-row.loading {

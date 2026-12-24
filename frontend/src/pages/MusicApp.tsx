@@ -1,6 +1,6 @@
+import { confirmAction } from '../utils/confirm'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
-import { getPlatform, isMobile } from '../utils/platform'
 import {
   currentSectionIndex,
   formatMegabytes,
@@ -15,10 +15,6 @@ import {
 } from '../utils/multitracks'
 import MultitrackUploadProgress from '../components/MultitrackUploadProgress'
 import { useQuery } from '@tanstack/react-query'
-import { useStemStore } from '../store/stemStore'
-import type { StemState } from '../store/stemStore'
-import WaveSurfer from 'wavesurfer.js'
-// import StemWaveform, { type SectionMarker as StemSectionMarker } from '../components/StemWaveform'
 import Panel from '../components/Panel'
 import ModalPortal from '../components/ModalPortal'
 import { createLimiter } from '../utils/limiter'
@@ -27,6 +23,8 @@ import MusicSidebar, { type MusicSection } from '../components/MusicSidebar'
 import MusicAvailability from '../components/MusicAvailability'
 import BandSchedulePlanner from '../components/BandSchedulePlanner'
 import { useApiData } from '../hooks/useApiData'
+import { useSectionHash } from '../hooks/useSectionHash'
+import SearchSelect, { type SearchOption } from '../components/SearchSelect'
 import { authFetch, buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson, readableDetail, UploadAbortedError, uploadWithProgress } from '../services/api'
 import type { Event, EventSchedule, MultitrackStem as ApiMultitrackStem, MultitrackAnalysisStatus, MultitrackGuideAudio, MultitrackSongStructure, MultitrackStructureEntry, MultitrackWaveform, Repertoire, RepertoireSong, Song } from '../types'
 import {
@@ -199,61 +197,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     };
   }, [mixerPlaying]);
 
-  // Guardar stems en zustand store
-  const setStems = useStemStore((state: StemState) => state.setStems);
-  useEffect(() => {
-    if (Array.isArray(multitrackStems) && multitrackStems.length > 0) {
-      setStems(
-        multitrackStems.map((stem) => ({
-          id: String(stem.id),
-          url: stem.media_url || stem.url,
-          volume: 1,
-          muted: false,
-          solo: false,
-          loaded: false,
-          format: typeof stem.format === 'string' ? stem.format : '',
-        }))
-      );
-    }
-  }, [multitrackStems, setStems]);
-
-  // Ejemplo de integración con wavesurfer.js para multipista
-  const stems = useStemStore((state: StemState) => state.stems);
-  const wavesurferRefs = useRef<Record<string, WaveSurfer>>({});
-
-  useEffect(() => {
-    const platform = getPlatform();
-    const isMobileDevice = isMobile();
-    stems.forEach((stem: typeof stems[number]) => {
-      if (!wavesurferRefs.current[stem.id] && stem.url) {
-        const container = document.getElementById(`waveform-${stem.id}`);
-        if (container) {
-          // Ajustar opciones según plataforma
-          const wsOptions: Parameters<typeof WaveSurfer.create>[0] = {
-            container,
-            waveColor: '#a0aec0',
-            progressColor: '#3182ce',
-            cursorColor: '#2d3748',
-            height: isMobileDevice ? 40 : 60,
-            url: stem.url,
-          };
-          // Usar solo la variable format
-          const format = typeof stem.format === 'string' ? stem.format : '';
-          if (platform === 'ios' && format === 'm4a') {
-            wsOptions.url = stem.url.replace(/\.(mp3|wav)$/i, '.m4a');
-          } else if (platform === 'android' && format === 'mp3') {
-            wsOptions.url = stem.url.replace(/\.(m4a|wav)$/i, '.mp3');
-          }
-          // PC: sin cambios, pero podrías aumentar calidad si lo deseas
-          wavesurferRefs.current[stem.id] = WaveSurfer.create(wsOptions);
-        }
-      }
-    });
-    return () => {
-      Object.values(wavesurferRefs.current).forEach((ws) => ws.destroy());
-      wavesurferRefs.current = {};
-    };
-  }, [stems]);
   const repertoires = useApiData<Repertoire[]>(buildUrl('music', '/repertoires'), [])
   const repertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [])
 
@@ -275,10 +218,6 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [multitrackUpload, setMultitrackUpload] = useState<MultitrackUploadState | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const [deletingMultitracksSongId, setDeletingMultitracksSongId] = useState<number | null>(null)
-  // El manejo de mixerPlaying, mixerPosition, etc. puede migrarse a zustand si se requiere estado global
-    // Renderizar formas de onda de stems
-    // ...en el JSX, ejemplo:
-    // stems.map(stem => <div key={stem.id} id={`waveform-${stem.id}`} />)
   const [structureMarkersBySongId, setStructureMarkersBySongId] = useState<Record<number, SectionMarker[] | null>>({})
   const [guideAudioBySongId, setGuideAudioBySongId] = useState<Record<number, MultitrackGuideAudio | null>>({})
   const [analysisStatusBySongId, setAnalysisStatusBySongId] = useState<Record<number, MultitrackAnalysisStatus | null>>({})
@@ -291,7 +230,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
   const [actionStatus, setActionStatus] = useState<string | null>(null)
   const currentUser = getAuthUser()
   const allowedSections = getAllowedSections('music', currentUser?.permissions ?? []) as MusicSection[]
-  const [activeSection, setActiveSection] = useState<MusicSection>(allowedSections[0] ?? 'general')
+  const [activeSection, setActiveSection] = useSectionHash<MusicSection>(allowedSections, allowedSections[0] ?? 'general')
   const handleSectionChange = (section: MusicSection) => {
     if (allowedSections.includes(section)) {
       setActiveSection(section)
@@ -846,7 +785,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
     [rehearsalCards, todayKey]
   )
 
+  const agendaLoading = events.loading || schedules.loading
   useEffect(() => {
+    // Los horarios pueden llegar antes que los eventos: sin las fechas se elegía un culto pasado.
+    if (agendaLoading) return
     if (rehearsalCards.length === 0) {
       setSelectedEventId(null)
       return
@@ -856,7 +798,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       const next = upcomingRehearsalCards[0] ?? rehearsalCards[rehearsalCards.length - 1]
       setSelectedEventId(next.schedule.event_id)
     }
-  }, [rehearsalCards, upcomingRehearsalCards, selectedEventId])
+  }, [agendaLoading, rehearsalCards, upcomingRehearsalCards, selectedEventId])
 
   const selectedRehearsal = useMemo(() => {
     if (!selectedEventId) return rehearsalCards[0] ?? null
@@ -987,6 +929,24 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
       }))
       .filter((group) => group.songs.length > 0)
   }, [songs.data, setlistEditorItems])
+
+  const setlistSongOptions = useMemo<SearchOption[]>(
+    () =>
+      setlistSongOptionGroups.flatMap((group) =>
+        group.songs.map((song) => {
+          const recency = songRecency.get(song.id)
+          return {
+            value: String(song.id),
+            label: song.name,
+            hint: [song.key, song.version_artist || song.author, recency ? `↻ ${recency.times} de ${recentRepertoires.length}` : '']
+              .filter(Boolean)
+              .join(' · '),
+            group: group.label,
+          }
+        })
+      ),
+    [setlistSongOptionGroups, songRecency, recentRepertoires.length]
+  )
 
   const setlistSongs = useMemo(() => {
     return setlistEditorItems
@@ -2635,7 +2595,7 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
   const handleDeleteSongMultitracks = async (songId: number) => {
     const songName = songs.data.find((item) => item.id === songId)?.name ?? `ID ${songId}`
-    const accepted = window.confirm(`¿Borrar todas las multipistas de "${songName}"? Esta acción no se puede deshacer.`)
+    const accepted = await confirmAction(`¿Borrar todas las multipistas de "${songName}"? Esta acción no se puede deshacer.`, 'Borrar multipistas')
     if (!accepted) return
 
     setActionStatus(null)
@@ -3721,34 +3681,14 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
                   <div className="music-setlist-add">
                     <h4>Agregar canción al setlist</h4>
                     <form className="form" onSubmit={handleAddRepertoireSong}>
-                      <label className="field">
-                        Canción
-                        <select
-                          className="input"
-                          value={setlistForm.song_id}
-                          onChange={(event) =>
-                            setSetlistForm({ ...setlistForm, song_id: event.target.value })
-                          }
-                          required
-                        >
-                          <option value="">Selecciona canción</option>
-                          {setlistSongOptionGroups.map((group) => (
-                            <optgroup key={`setlist-song-group-${group.status || 'none'}`} label={`${group.label} (${group.songs.length})`}>
-                              {group.songs.map((song) => {
-                                const recency = songRecency.get(song.id)
-                                return (
-                                  <option key={`setlist-song-${song.id}`} value={song.id}>
-                                    {song.name}
-                                    {song.key ? ` · ${song.key}` : ''}
-                                    {song.version_artist || song.author ? ` — ${song.version_artist || song.author}` : ''}
-                                    {recency ? `  ↻ ${recency.times} de ${recentRepertoires.length}` : ''}
-                                  </option>
-                                )
-                              })}
-                            </optgroup>
-                          ))}
-                        </select>
-                      </label>
+                      <SearchSelect
+                        label="Canción"
+                        options={setlistSongOptions}
+                        value={setlistForm.song_id}
+                        onChange={(songId) => setSetlistForm({ ...setlistForm, song_id: songId })}
+                        placeholder="Escribe el título o el intérprete"
+                        required
+                      />
                       {setlistForm.song_id && (() => {
                         const recency = songRecency.get(Number(setlistForm.song_id))
                         return recency ? (
@@ -3973,10 +3913,16 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
         {showSongEditor && allowedSections.includes('canciones') ? (
               <ModalPortal>
               <div className="modal-backdrop" onClick={handleCancelEditSong}>
-                <div className="modal" onClick={(event) => event.stopPropagation()}>
+                <div
+                  className="modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={songForm.id ? 'Editar canción' : 'Crear canción'}
+                  onClick={(event) => event.stopPropagation()}
+                >
                   <div className="modal-header">
                     <h3>{songForm.id ? 'Editar canción' : 'Crear canción'}</h3>
-                    <button className="action-button ghost" type="button" onClick={handleCancelEditSong}>
+                    <button className="action-button ghost" type="button" onClick={handleCancelEditSong} data-dialog-close>
                       Cerrar
                     </button>
                   </div>
@@ -4219,10 +4165,10 @@ const MusicApp = ({ onLogout }: MusicAppProps) => {
 
         {fullScreenPdfUrl ? (
           <div className="modal-backdrop" onClick={() => setFullScreenPdfUrl(null)}>
-            <div className="modal modal--pdf-full" onClick={(event) => event.stopPropagation()}>
+            <div className="modal modal--pdf-full" role="dialog" aria-modal="true" aria-label="Lectura de PDF" onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
                 <h3>Lectura de PDF</h3>
-                <button className="action-button ghost" type="button" onClick={() => setFullScreenPdfUrl(null)}>
+                <button className="action-button ghost" type="button" onClick={() => setFullScreenPdfUrl(null)} data-dialog-close>
                   Cerrar
                 </button>
               </div>

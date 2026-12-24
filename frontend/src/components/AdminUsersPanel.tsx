@@ -1,3 +1,5 @@
+import SearchSelect from './SearchSelect'
+import { confirmAction } from '../utils/confirm'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import Panel from './Panel'
 import GenericTable from './GenericTable'
@@ -232,10 +234,10 @@ const UserModal = ({
 }: UserModalProps) => {
   return (
   <div className="modal-backdrop" onClick={onClose}>
-    <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <h3>{title}</h3>
-        <button className="action-button ghost" type="button" onClick={onClose}>✕</button>
+        <button className="action-button ghost" type="button" onClick={onClose} aria-label="Cerrar" data-dialog-close>✕</button>
       </div>
       <form className="form" onSubmit={onSubmit}>
         <label className="field">
@@ -279,25 +281,19 @@ const UserModal = ({
           />
           Cuenta activa
         </label>
-        <label className="field">
-          Ficha de persona
-          <select
-            className="input"
-            value={form.personId ?? ''}
-            onChange={(e) => setForm({ ...form, personId: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">Sin vincular (se busca por el correo)</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-                {person.email ? ` · ${person.email}` : ''}
-              </option>
-            ))}
-          </select>
-          <span className="demo-meta">
-            Con la ficha, la persona ve en «Mi agenda» los eventos de sus equipos y ministerios.
-          </span>
-        </label>
+        <SearchSelect
+          label="Ficha de persona"
+          options={people.map((person) => ({ value: String(person.id), label: person.name, hint: person.email ?? '' }))}
+          value={form.personId ? String(form.personId) : ''}
+          onChange={(personId) => setForm({ ...form, personId: personId ? Number(personId) : null })}
+          placeholder="Sin vincular: escribe el nombre para buscarla"
+          emptyLabel="Sin vincular"
+          help={
+            <span className="demo-meta">
+              Con la ficha, la persona ve en «Mi agenda» los eventos de sus equipos y ministerios.
+            </span>
+          }
+        />
         <AccessPicker
           roles={roles}
           permissions={permissions}
@@ -331,10 +327,10 @@ type DeleteConfirmProps = {
 
 const DeleteConfirm = ({ user, loading, error, onConfirm, onCancel }: DeleteConfirmProps) => (
   <div className="modal-backdrop" onClick={onCancel}>
-    <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Eliminar usuario" onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <h3>Eliminar usuario</h3>
-        <button className="action-button ghost" type="button" onClick={onCancel}>✕</button>
+        <button className="action-button ghost" type="button" onClick={onCancel} aria-label="Cerrar" data-dialog-close>✕</button>
       </div>
       <p style={{ margin: '12px 0' }}>
         ¿Confirmas que deseas eliminar a <strong>{user.username}</strong> ({user.email})?
@@ -662,8 +658,8 @@ const InvitationsPanel = ({ roles, permissions }: InvitationsPanelProps) => {
                   className="action-button danger"
                   type="button"
                   disabled={revokeInvitation.isPending}
-                  onClick={() => {
-                    if (window.confirm('¿Anular esta invitación? El enlace dejará de funcionar.')) {
+                  onClick={async () => {
+                    if (await confirmAction('¿Anular esta invitación? El enlace dejará de funcionar.', 'Anular')) {
                       revokeInvitation.mutate(row.id)
                     }
                   }}
@@ -816,6 +812,7 @@ const AdminUsersPanel: React.FC = () => {
           <input
             className="input"
             type="search"
+            aria-label="Buscar usuario"
             placeholder="Buscar por usuario o correo…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

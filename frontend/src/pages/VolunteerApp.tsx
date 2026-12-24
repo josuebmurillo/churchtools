@@ -9,12 +9,14 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import LeaderTeams from '../components/LeaderTeams'
 import MyAgenda from '../components/MyAgenda'
 import VolunteerAnnouncements from '../components/VolunteerAnnouncements'
+import { useSectionHash } from '../hooks/useSectionHash'
 import { fetchMyTeams, type MyTeams } from '../services/volunteer'
 
 type Section = 'agenda' | 'comunicados' | 'equipos' | 'consejeria'
+const SECTIONS: Section[] = ['agenda', 'comunicados', 'equipos', 'consejeria']
 
 const VolunteerApp = ({ onLogout }: { onLogout: () => void }) => {
-  const [section, setSection] = useState<Section>('agenda')
+  const [section, setSection] = useSectionHash<Section>(SECTIONS, 'agenda')
   const [teams, setTeams] = useState<MyTeams | null>(null)
 
   useEffect(() => {
@@ -29,7 +31,7 @@ const VolunteerApp = ({ onLogout }: { onLogout: () => void }) => {
     <div className="app">
       <AdminSidebar
         activeSection={section}
-        visibleSections={['agenda', 'comunicados', 'equipos', 'consejeria']}
+        visibleSections={SECTIONS}
         setActiveSection={(next) => setSection(next as Section)}
         onLogout={onLogout}
         title="Voluntarios"

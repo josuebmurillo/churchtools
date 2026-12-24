@@ -1,6 +1,7 @@
 // Crear rol (app de músicos, solo con music:rol): arma el rol mensual de bandas. La sugerencia
 // reparte los puestos de cada culto entre los músicos disponibles; se ajusta puesto por puesto
 // y se guarda. En "Integrantes" se marca qué toca cada persona del ministerio de alabanza.
+import { confirmAction } from '../utils/confirm'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Panel from './Panel'
 import { buildUrl, fetchJson, postJson } from '../services/api'
@@ -81,14 +82,14 @@ const BandSchedulePlanner = () => {
     void load()
   }, [load])
 
-  const changeMonth = (next: string) => {
-    if (dirty.size && !window.confirm('Hay cambios sin guardar en este mes. ¿Cambiar de mes y descartarlos?')) return
+  const changeMonth = async (next: string) => {
+    if (dirty.size && !(await confirmAction('Hay cambios sin guardar en este mes. ¿Cambiar de mes y descartarlos?', 'Descartar cambios'))) return
     setMessage(null)
     setMonth(next)
   }
 
   const suggest = async () => {
-    if (dirty.size && !window.confirm('La sugerencia reemplaza los cambios sin guardar. ¿Seguir?')) return
+    if (dirty.size && !(await confirmAction('La sugerencia reemplaza los cambios sin guardar. ¿Seguir?', 'Reemplazar'))) return
     setBusy(true)
     setMessage(null)
     try {
@@ -156,7 +157,7 @@ const BandSchedulePlanner = () => {
   }
 
   /** value: '' (vaciar), el id de un integrante o GUEST (pedir el nombre de un invitado). */
-  const setSlot = (event: BandEvent, instrument: string, index: number, value: string) => {
+  const setSlot = async (event: BandEvent, instrument: string, index: number, value: string) => {
     const sameInstrument = event.assignments.filter((item) => item.instrument === instrument)
     const others = event.assignments.filter((item) => item.instrument !== instrument)
     const previous = sameInstrument[index]
@@ -181,10 +182,11 @@ const BandSchedulePlanner = () => {
       // Ponerlo aunque marcó el día como no disponible: se asume que lo hablaron por fuera de la app.
       if (
         isOff &&
-        !window.confirm(
+        !(await confirmAction(
           `${name} marcó el ${dayLabel(event.date)} como no disponible.\n\n` +
-            '¿Lo hablaron y va a tocar? Quedará en el rol como "acordado".'
-        )
+            '¿Lo hablaron y va a tocar? Quedará en el rol como "acordado".',
+          'Sí, lo acordamos'
+        ))
       ) {
         return
       }
