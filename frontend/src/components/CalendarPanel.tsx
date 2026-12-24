@@ -1,3 +1,4 @@
+import { confirmAction } from '../utils/confirm'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type { Event, EventAudience, Facility, Ministry, Person, Reservation, Team } from '../types'
 import EventInvitees from './EventInvitees'
@@ -33,6 +34,8 @@ type CalendarReservationForm = {
   responsable_person_id: string
   estado: string
 }
+
+const WEEKDAY_NAMES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 
 type CalendarPanelProps = {
   calendarMonthLabel: string
@@ -567,7 +570,7 @@ const CalendarPanel = ({
     if (await onSubmit(event)) setEditor(null)
   }
   const handleEditorDelete = async () => {
-    if (!window.confirm('¿Eliminar este evento y su reserva de espacio? No se puede deshacer.')) return
+    if (!(await confirmAction('¿Eliminar este evento y su reserva de espacio? No se puede deshacer.', 'Eliminar'))) return
     setTried(true)
     if (await onDelete()) setEditor(null)
   }
@@ -604,15 +607,18 @@ const CalendarPanel = ({
           </button>
         </div>
         <div className="calendar-toolbar">
-          <button className="action-button" type="button" onClick={onPrevMonth}>
+          <button className="action-button" type="button" onClick={onPrevMonth} aria-label="Mes anterior">
             ◀
           </button>
           <span className="calendar-month-label">{calendarMonthLabel}</span>
-          <button className="action-button" type="button" onClick={onNextMonth}>
+          <button className="action-button" type="button" onClick={onNextMonth} aria-label="Mes siguiente">
             ▶
           </button>
         </div>
       </div>
+      {calendarDays.every((day) => !day || !(calendarItemsByDate.get(toLocalDateKey(day)) ?? []).length) && (
+        <p className="calendar-empty-month">No hay eventos este mes.</p>
+      )}
       <div className="calendar-grid">
         {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((day) => (
           <div key={`calendar-header-${day}`} className="calendar-grid__header">
@@ -632,7 +638,7 @@ const CalendarPanel = ({
           return (
             <div
               key={`calendar-day-${dateKey}`}
-              className={`calendar-day ${isToday ? 'calendar-day--today' : ''}`}
+              className={`calendar-day ${isToday ? 'calendar-day--today' : ''} ${items.length ? '' : 'calendar-day--free'}`}
               aria-current={isToday ? 'date' : undefined}
               onClick={() => openForDay(dateKey)}
               onKeyDown={(event) => {
@@ -643,9 +649,12 @@ const CalendarPanel = ({
               }}
               role="button"
               tabIndex={0}
-              aria-label={`Crear evento el ${day.getDate()}`}
+              aria-label={`Crear evento el ${WEEKDAY_NAMES[day.getDay()].toLowerCase()} ${day.getDate()}`}
             >
-              <div className="calendar-day__header">{day.getDate()}</div>
+              <div className="calendar-day__header">
+                <span className="calendar-day__weekday">{WEEKDAY_NAMES[day.getDay()]} </span>
+                {day.getDate()}
+              </div>
               <div className="calendar-day__events">
                 {items.map((item) => (
                   <button

@@ -7,6 +7,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import IsoDate
 from app.modules.security.router import get_current_user
 
 router = APIRouter()
@@ -18,7 +19,7 @@ Base = declarative_base()
 class ConsejeriaModel(Base):
     __tablename__ = "consejerias"
     id = Column(Integer, primary_key=True, index=True)
-    solicitante_person_id = Column(Integer, nullable=False)
+    solicitante_person_id = Column(Integer, nullable=False, index=True)
     # Vacío mientras una solicitud hecha desde Voluntarios espera que le asignen consejero.
     consejero_person_id = Column(Integer, nullable=True)
     fecha = Column(String, nullable=False)
@@ -34,7 +35,7 @@ def init_db():
 class ConsejeriaCreate(BaseModel):
     solicitante_person_id: int
     consejero_person_id: Optional[int] = None
-    fecha: str
+    fecha: IsoDate
     motivo: str
     observaciones: Optional[str] = None
     estado: Optional[str] = None

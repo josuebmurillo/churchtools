@@ -1,6 +1,7 @@
 // Turnos de voluntarios (administración): para cada evento, qué roles hacen falta, a qué hora
 // y quién sirve en cada uno. Una persona no puede tener dos turnos a la misma hora; cada
 // voluntario ve sus turnos en "Mi agenda".
+import { confirmAction } from '../utils/confirm'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import Panel from './Panel'
 import { buildUrl, fetchJson, postJson } from '../services/api'
@@ -350,7 +351,7 @@ const VolunteerShiftsPanel = () => {
     const name = roleNames.get(shift.role_id) ?? 'este rol'
     const count = assignments.filter((item) => item.shift_id === shift.id).length
     const warning = count > 0 ? ` y sus ${count} ${count === 1 ? 'asignación' : 'asignaciones'}` : ''
-    if (!window.confirm(`¿Eliminar el turno de ${name}${warning}?`)) return
+    if (!(await confirmAction(`¿Eliminar el turno de ${name}${warning}?`, 'Eliminar'))) return
     await run(async () => {
       await sendJson(`/shifts/${shift.id}`, 'DELETE')
     }, 'Turno eliminado.')

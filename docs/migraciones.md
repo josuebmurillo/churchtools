@@ -16,6 +16,9 @@ Volver a arrancar no repite nada. Antes de actualizar en producción, haz un res
 
 - `0001_base`: el esquema al adoptar Alembic (2026-12-18). Una base anterior no la ejecuta: solo se marca.
 - `0002_alinear`: corrige lo que las funciones `ensure_*` dejaban distinto en bases anteriores (`events.audience` sin `NOT NULL`, falta el índice `ix_songs_status`). En una base nueva no cambia nada.
+- `0003` a `0008`: cambios de cada función nueva; la primera línea de cada archivo dice qué hace.
+- `0009`: índices para las consultas más usadas. Antes borra permisos y roles asignados a cuentas que ya no existen.
+- `0010`: notas de ensayo compartidas (`repertoires.notes`).
 
 ## Cambiar el esquema
 

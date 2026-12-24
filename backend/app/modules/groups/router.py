@@ -6,6 +6,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -36,7 +37,7 @@ def init_db():
 
 
 class SmallGroupCreate(BaseModel):
-    name: str
+    name: Name
     leader_person_id: int
     ministry_id: Optional[int] = None
     meeting_schedule: Optional[str] = None
@@ -50,7 +51,7 @@ class SmallGroup(SmallGroupCreate):
 class SmallGroupMemberCreate(BaseModel):
     group_id: int
     person_id: int
-    fecha_ingreso: Optional[str] = None
+    fecha_ingreso: OptionalIsoDate = None
     estado: Optional[str] = None
 
 

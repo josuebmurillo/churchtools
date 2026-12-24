@@ -3,17 +3,19 @@ import os
 import re
 import secrets
 from datetime import datetime, timedelta
+from functools import lru_cache
 from typing import Optional
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Boolean, Column, Integer, String, func
 from sqlalchemy.orm import declarative_base
 
-from app.core.db import SessionLocal, engine
+from app.core.db import DATABASE_URL, SessionLocal, engine
+from app.modules.security.login_throttle import login_throttle
 
 router = APIRouter()
 
@@ -63,7 +65,10 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-SECRET_KEY = os.getenv("SECURITY_SECRET_KEY", "change-me")
+SECRET_KEY = os.getenv("SECURITY_SECRET_KEY") or "change-me"
+if SECRET_KEY == "change-me" and not DATABASE_URL.startswith("sqlite"):
+    # Con la clave de ejemplo cualquiera podría fabricar una sesión de administrador.
+    raise RuntimeError("Define SECURITY_SECRET_KEY antes de arrancar con una base de datos real.")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("SECURITY_TOKEN_EXPIRE_MINUTES", "60"))
 
@@ -101,21 +106,21 @@ class PermissionModel(Base):
 class UserRoleModel(Base):
     __tablename__ = "user_roles"
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False, index=True)
     role_id = Column(Integer, nullable=False)
 
 
 class RolePermissionModel(Base):
     __tablename__ = "role_permissions"
     id = Column(Integer, primary_key=True, index=True)
-    role_id = Column(Integer, nullable=False)
+    role_id = Column(Integer, nullable=False, index=True)
     permission_id = Column(Integer, nullable=False)
 
 
 class UserPermissionModel(Base):
     __tablename__ = "user_permissions"
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, nullable=False)
+    user_id = Column(Integer, nullable=False, index=True)
     permission_id = Column(Integer, nullable=False)
 
 
@@ -170,12 +175,17 @@ def init_db():
                 )
                 db.commit()
 
+        # La cuenta principal recibe los permisos nuevos que traiga cada versión. Solo cuenta si ya es
+        # administradora: llamarse "admin" no da permisos (la primera cuenta los recibe al crearse).
         bootstrap_admin = (
             db.query(UserModel)
+            .join(UserRoleModel, UserRoleModel.user_id == UserModel.id)
+            .filter(UserRoleModel.role_id == role_map["admin"].id)
             .filter(
                 (func.lower(UserModel.email) == "admin@iglesia.com")
                 | (func.lower(UserModel.username) == "admin")
             )
+            .order_by(UserModel.id)
             .first()
         )
         if bootstrap_admin:
@@ -218,9 +228,20 @@ def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    return hash_password(secrets.token_urlsafe(16))
+
+
+MIN_PASSWORD_LENGTH = 8
+
+
 def validate_password(password: str) -> None:
-    if len(password) < 6:
-        raise HTTPException(status_code=400, detail="La contraseña debe tener al menos 6 caracteres.")
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.",
+        )
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
@@ -230,12 +251,83 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def _find_user(db, column, value: str) -> Optional[UserModel]:
+    """Sin distinguir mayúsculas; si hubiera dos cuentas parecidas, gana la escrita igual."""
+    rows = (
+        db.query(UserModel).filter(func.lower(column) == value.strip().lower()).order_by(UserModel.id).all()
+    )
+    return next((row for row in rows if getattr(row, column.key) == value.strip()), rows[0] if rows else None)
+
+
 def get_user_by_username(db, username: str) -> Optional[UserModel]:
-    return db.query(UserModel).filter(UserModel.username == username).first()
+    return _find_user(db, UserModel.username, username)
 
 
 def get_user_by_email(db, email: str) -> Optional[UserModel]:
-    return db.query(UserModel).filter(UserModel.email == email).first()
+    return _find_user(db, UserModel.email, email)
+
+
+# Nombres que alguien podría usar para hacerse pasar por la administración.
+RESERVED_USERNAMES = frozenset({"admin", "administrador", "administracion", "administración", "root"})
+RESERVED_EMAILS = frozenset({"admin@iglesia.com"})
+
+
+def clean_username(username: str, email: str) -> str:
+    """El usuario no puede parecer el correo de otra persona: también se entra con el correo."""
+    name = username.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Escribe un nombre de usuario.")
+    if "@" in name and name.lower() != email.strip().lower():
+        raise HTTPException(
+            status_code=400, detail="El nombre de usuario no puede ser un correo distinto al tuyo."
+        )
+    return name
+
+
+def person_id_for_email(db, email: str) -> Optional[int]:
+    """Ficha con ese correo exacto, si es una sola y ninguna cuenta la usa.
+
+    Solo se llama con correos que escribió un administrador. El que escribe quien se registra no
+    prueba que la ficha sea suya.
+    """
+    from app.modules.people.router import PersonModel
+
+    rows = db.query(PersonModel.id).filter(func.lower(PersonModel.email) == email.strip().lower()).all()
+    if len(rows) != 1:
+        return None
+    person_id = rows[0][0]
+    taken = db.query(UserModel.id).filter(UserModel.person_id == person_id).first()
+    return None if taken else person_id
+
+
+def validate_person_link(db, person_id: Optional[int], user_id: Optional[int] = None) -> None:
+    from app.modules.people.router import PersonModel
+
+    if person_id is None:
+        return
+    if not db.get(PersonModel, person_id):
+        raise HTTPException(status_code=404, detail="Esa ficha de persona no existe.")
+    owner = db.query(UserModel).filter(UserModel.person_id == person_id).first()
+    if owner and owner.id != user_id:
+        raise HTTPException(
+            status_code=409, detail=f"Esa ficha ya está vinculada a la cuenta {owner.username}."
+        )
+
+
+def ensure_another_admin(db, user_id: int) -> None:
+    """Impide dejar la plataforma sin ninguna cuenta de administración activa."""
+    other = (
+        db.query(UserModel.id)
+        .join(UserRoleModel, UserRoleModel.user_id == UserModel.id)
+        .join(RoleModel, RoleModel.id == UserRoleModel.role_id)
+        .filter(func.lower(RoleModel.name) == "admin", UserModel.active.is_(True), UserModel.id != user_id)
+        .first()
+    )
+    if not other:
+        raise HTTPException(
+            status_code=409,
+            detail="Es la única cuenta de administración activa. Da ese acceso a otra persona primero.",
+        )
 
 
 def get_current_user(token: str = Depends(oauth2_scheme)) -> UserModel:
@@ -244,7 +336,7 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> UserModel:
         user_id = payload.get("sub")
         if not user_id:
             raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.")
-    except JWTError as exc:
+    except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar.") from exc
     with SessionLocal() as db:
         user = db.get(UserModel, int(user_id))
@@ -376,6 +468,43 @@ def build_user_public(db, user: UserModel) -> dict:
     }
 
 
+def build_users_public(db, users: list[UserModel]) -> list[dict]:
+    """Lo mismo que ``build_user_public`` para una lista, con un número fijo de consultas."""
+    roles = {role.id: role for role in db.query(RoleModel).all()}
+    permissions = {permission.id: permission for permission in db.query(PermissionModel).all()}
+    role_permissions: dict[int, set[int]] = {}
+    for link in db.query(RolePermissionModel).all():
+        role_permissions.setdefault(link.role_id, set()).add(link.permission_id)
+    user_ids = [user.id for user in users]
+    user_roles: dict[int, set[int]] = {}
+    for link in db.query(UserRoleModel).filter(UserRoleModel.user_id.in_(user_ids)).all():
+        user_roles.setdefault(link.user_id, set()).add(link.role_id)
+    user_permissions: dict[int, set[int]] = {}
+    for link in db.query(UserPermissionModel).filter(UserPermissionModel.user_id.in_(user_ids)).all():
+        user_permissions.setdefault(link.user_id, set()).add(link.permission_id)
+
+    result = []
+    for user in users:
+        role_ids = user_roles.get(user.id, set())
+        granted = set(user_permissions.get(user.id, set()))
+        for role_id in role_ids:
+            granted |= role_permissions.get(role_id, set())
+        result.append(
+            {
+                "id": user.id,
+                "person_id": user.person_id,
+                "username": user.username,
+                "email": user.email,
+                "active": user.active,
+                "roles": sorted((roles[i] for i in role_ids if i in roles), key=lambda r: r.name),
+                "permissions": sorted(
+                    (permissions[i] for i in granted if i in permissions), key=lambda p: p.name.lower()
+                ),
+            }
+        )
+    return result
+
+
 class UserCreate(BaseModel):
     person_id: Optional[int] = None
     username: str
@@ -452,7 +581,7 @@ def health():
 def list_users(current_user: UserModel = Depends(get_admin_user)):
     with SessionLocal() as db:
         users = db.query(UserModel).order_by(UserModel.username.asc()).all()
-        return [build_user_public(db, user) for user in users]
+        return build_users_public(db, users)
 
 
 @router.post("/users", response_model=UserPublic)
@@ -463,10 +592,11 @@ def create_user(payload: UserCreate, current_user: UserModel = Depends(get_admin
         validate_password(payload.password)
         validate_role_ids(db, payload.role_ids)
         validate_permission_ids(db, payload.permission_ids)
+        validate_person_link(db, payload.person_id)
         user = UserModel(
-            person_id=payload.person_id,
-            username=payload.username,
-            email=payload.email,
+            person_id=payload.person_id or person_id_for_email(db, payload.email),
+            username=clean_username(payload.username, payload.email),
+            email=payload.email.strip(),
             password_hash=hash_password(payload.password),
             active=payload.active,
         )
@@ -496,8 +626,10 @@ def update_user(user_id: int, payload: UserUpdate, current_user: UserModel = Dep
             raise HTTPException(status_code=404, detail="Esa cuenta no existe.")
         validate_role_ids(db, payload.role_ids)
         validate_permission_ids(db, payload.permission_ids)
+        username = clean_username(payload.username, payload.email)
+        validate_person_link(db, payload.person_id, user_id)
         existing_username = (
-            db.query(UserModel).filter(func.lower(UserModel.username) == payload.username.lower()).first()
+            db.query(UserModel).filter(func.lower(UserModel.username) == username.lower()).first()
         )
         if existing_username and existing_username.id != user_id:
             raise HTTPException(status_code=400, detail="Ese nombre de usuario ya existe.")
@@ -509,9 +641,15 @@ def update_user(user_id: int, payload: UserUpdate, current_user: UserModel = Dep
         if payload.password:
             validate_password(payload.password)
             user.password_hash = hash_password(payload.password)
+        if is_admin_user(db, user_id):
+            admin_role_ids = {
+                role_id for (role_id,) in db.query(RoleModel.id).filter(func.lower(RoleModel.name) == "admin")
+            }
+            if not payload.active or not admin_role_ids & set(payload.role_ids):
+                ensure_another_admin(db, user_id)
         user.person_id = payload.person_id
-        user.username = payload.username
-        user.email = payload.email
+        user.username = username
+        user.email = payload.email.strip()
         user.active = payload.active
         sync_user_roles(db, user_id, payload.role_ids)
         sync_user_permissions(db, user_id, payload.permission_ids)
@@ -526,6 +664,12 @@ def delete_user(user_id: int, current_user: UserModel = Depends(get_admin_user))
         user = db.get(UserModel, user_id)
         if not user:
             raise HTTPException(status_code=404, detail="Esa cuenta no existe.")
+        if user_id == current_user.id:
+            raise HTTPException(status_code=409, detail="No puedes eliminar tu propia cuenta.")
+        if is_admin_user(db, user_id):
+            ensure_another_admin(db, user_id)
+        db.query(UserRoleModel).filter_by(user_id=user_id).delete()
+        db.query(UserPermissionModel).filter_by(user_id=user_id).delete()
         db.delete(user)
         db.commit()
         return {"deleted": True, "id": user_id}
@@ -562,6 +706,8 @@ def update_role(role_id: int, payload: RoleCreate, current_user: UserModel = Dep
         role = db.get(RoleModel, role_id)
         if not role:
             raise HTTPException(status_code=404, detail="Ese rol no existe.")
+        if role.name.lower() in MODULE_ROLE_DEFINITIONS and payload.name.lower() != role.name.lower():
+            raise HTTPException(status_code=409, detail="Ese rol lo usa la plataforma y no cambia de nombre.")
         for key, value in payload.dict().items():
             setattr(role, key, value)
         db.commit()
@@ -575,6 +721,12 @@ def delete_role(role_id: int, current_user: UserModel = Depends(get_admin_user))
         role = db.get(RoleModel, role_id)
         if not role:
             raise HTTPException(status_code=404, detail="Ese rol no existe.")
+        if role.name.lower() in MODULE_ROLE_DEFINITIONS:
+            raise HTTPException(
+                status_code=409, detail="Ese rol lo usa la plataforma y no se puede eliminar."
+            )
+        db.query(UserRoleModel).filter_by(role_id=role_id).delete()
+        db.query(RolePermissionModel).filter_by(role_id=role_id).delete()
         db.delete(role)
         db.commit()
         return {"deleted": True, "id": role_id}
@@ -635,6 +787,8 @@ def delete_permission(permission_id: int, current_user: UserModel = Depends(get_
         permission = db.get(PermissionModel, permission_id)
         if not permission:
             raise HTTPException(status_code=404, detail="Ese permiso no existe.")
+        db.query(UserPermissionModel).filter_by(permission_id=permission_id).delete()
+        db.query(RolePermissionModel).filter_by(permission_id=permission_id).delete()
         db.delete(permission)
         db.commit()
         return {"deleted": True, "id": permission_id}
@@ -661,6 +815,9 @@ def remove_user_role(user_id: int, role_id: int, current_user: UserModel = Depen
     with SessionLocal() as db:
         link = db.query(UserRoleModel).filter_by(user_id=user_id, role_id=role_id).first()
         if link:
+            role = db.get(RoleModel, role_id)
+            if role and role.name.lower() == "admin":
+                ensure_another_admin(db, user_id)
             db.delete(link)
             db.commit()
         return {"deleted": True, "user_id": user_id, "role_id": role_id}
@@ -864,11 +1021,15 @@ def register(payload: RegisterRequest):
             raise HTTPException(status_code=400, detail="Esta invitación es para otro correo")
         if get_user_by_username(db, payload.username) or get_user_by_email(db, email):
             raise HTTPException(status_code=400, detail="Ya existe una cuenta con ese usuario o correo.")
+        username = clean_username(payload.username, email)
+        if not first_account and (username.lower() in RESERVED_USERNAMES or email.lower() in RESERVED_EMAILS):
+            raise HTTPException(status_code=400, detail="Ese usuario está reservado. Elige otro.")
         validate_password(payload.password)
         user = UserModel(
-            # El vínculo con una ficha de persona lo hace un administrador, nunca quien se registra.
-            person_id=None,
-            username=payload.username.strip(),
+            # El vínculo con una ficha lo decide un administrador: a mano en Usuarios, o al escribir
+            # el correo en la invitación. El correo que teclea quien se registra no cuenta.
+            person_id=person_id_for_email(db, email) if invitation and invitation.email else None,
+            username=username,
             email=email,
             password_hash=hash_password(payload.password),
             active=True,
@@ -910,10 +1071,21 @@ def login(payload: LoginRequest):
     with SessionLocal() as db:
         identifier = payload.identifier.strip()
         user = get_user_by_username(db, identifier) or get_user_by_email(db, identifier)
-        if not user or not verify_password(payload.password, user.password_hash):
+        # Con cuenta se cuenta por cuenta: alternar usuario y correo no da más intentos.
+        throttle_key = f"id:{user.id}" if user else f"name:{identifier.lower()}"
+        wait = login_throttle.seconds_to_wait(throttle_key)
+        if wait:
             raise HTTPException(
-                status_code=401, detail="Correo/usuario o contraseña incorrectos."
+                status_code=429,
+                detail=f"Demasiados intentos. Espera {wait} segundos y vuelve a probar.",
+                headers={"Retry-After": str(wait)},
             )
+        # Se verifica siempre una contraseña: la demora no revela si la cuenta existe.
+        valid = verify_password(payload.password, user.password_hash if user else _dummy_hash())
+        if not user or not valid:
+            login_throttle.failed(throttle_key)
+            raise HTTPException(status_code=401, detail="Correo/usuario o contraseña incorrectos.")
+        login_throttle.succeeded(throttle_key)
         if not user.active:
             raise HTTPException(
                 status_code=403, detail="Tu cuenta está desactivada. Habla con un administrador."
@@ -947,7 +1119,7 @@ def permission_names_from_authorization(authorization: str) -> set[str]:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id = payload.get("sub")
-    except JWTError as exc:
+    except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail="Inicia sesión para continuar.") from exc
     if not user_id:
         raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
@@ -955,11 +1127,14 @@ def permission_names_from_authorization(authorization: str) -> set[str]:
         user = db.get(UserModel, int(user_id))
         if not user or not user.active:
             raise HTTPException(status_code=401, detail="Inicia sesión para continuar.")
-        public = build_user_public(db, user)
-    names: set[str] = set()
-    for item in public.get("permissions", []):
-        # build_user_public entrega objetos ORM; se acepta también un dict por compatibilidad.
-        name = item.get("name", "") if isinstance(item, dict) else getattr(item, "name", "")
-        if name:
-            names.add(str(name).strip().lower())
-    return names
+        # Una sola consulta: esto corre en cada petición protegida.
+        direct = db.query(UserPermissionModel.permission_id).filter_by(user_id=user.id)
+        by_role = (
+            db.query(RolePermissionModel.permission_id)
+            .join(UserRoleModel, UserRoleModel.role_id == RolePermissionModel.role_id)
+            .filter(UserRoleModel.user_id == user.id)
+        )
+        rows = db.query(PermissionModel.name).filter(
+            PermissionModel.id.in_(direct) | PermissionModel.id.in_(by_role)
+        )
+        return {name.strip().lower() for (name,) in rows if name}

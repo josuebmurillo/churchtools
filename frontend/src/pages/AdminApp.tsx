@@ -1,19 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend,
-} from 'chart.js'
 import AdminHeader from '../components/AdminHeader'
 import AdminSidebar, { type AdminSection } from '../components/AdminSidebar'
+import AnnouncementsPanel from '../components/AnnouncementsPanel'
+import { matchesWords } from '../utils/text'
 import AdminUsersPanel from '../components/AdminUsersPanel'
 import VendorsPanel from '../components/VendorsPanel'
 import VolunteerShiftsPanel from '../components/VolunteerShiftsPanel'
@@ -22,11 +12,11 @@ import ConsejeriaPanel from '../components/ConsejeriaPanel'
 import DashboardSummary from '../components/DashboardSummary'
 import MapPanel from '../components/MapPanel'
 import MinistriesPanel from '../components/MinistriesPanel'
-import MetricsPanel from '../components/MetricsPanel'
 import MyAgenda from '../components/MyAgenda'
 import Panel from '../components/Panel'
-import TrackingPanel from '../components/TrackingPanel'
+import { useSectionHash } from '../hooks/useSectionHash'
 import { useApiData } from '../hooks/useApiData'
+import { maritalLabel } from '../utils/people'
 import { buildUrl, fetchJson, getAllowedSections, getAuthUser, postJson } from '../services/api'
 import {
   buildCalendarDays,
@@ -64,17 +54,9 @@ import type {
   TeamRole,
 } from '../types'
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Title,
-  Tooltip,
-  Legend
-)
+// Los gráficos pesan más que el resto de la app: se descargan al abrir estas secciones.
+const MetricsPanel = lazy(() => import('../components/MetricsPanel'))
+const TrackingPanel = lazy(() => import('../components/TrackingPanel'))
 
 type AdminAppProps = {
   onLogout: () => void
@@ -87,27 +69,6 @@ const normalizeGender = (value: string | null | undefined): 'Masculino' | 'Femen
   if (['m', 'masculino', 'hombre', 'male'].includes(v)) return 'Masculino'
   if (['f', 'femenino', 'mujer', 'female'].includes(v)) return 'Femenino'
   return 'Otros'
-}
-
-const MARITAL_LABELS: Record<string, string> = {
-  soltero: 'Soltero/a',
-  soltera: 'Soltero/a',
-  casado: 'Casado/a',
-  casada: 'Casado/a',
-  union_libre: 'Unión libre',
-  'union libre': 'Unión libre',
-  divorciado: 'Divorciado/a',
-  divorciada: 'Divorciado/a',
-  viudo: 'Viudo/a',
-  viuda: 'Viudo/a',
-  separado: 'Separado/a',
-  separada: 'Separado/a',
-}
-
-const maritalLabel = (value: string | null | undefined): string => {
-  const v = (value ?? '').trim()
-  if (!v) return 'No especificado'
-  return MARITAL_LABELS[v.toLowerCase()] ?? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
 }
 
 const calculateAge = (birthDate: string | null | undefined, referenceNowMs: number) => {
@@ -167,35 +128,42 @@ const formatApiError = (err: unknown, fallback: string) => {
 
 const AdminApp = ({ onLogout }: AdminAppProps) => {
   const [ageReferenceNowMs] = useState(() => Date.now())
-  const ministries = useApiData<Ministry[]>(buildUrl('ministries', '/ministries'), [])
-  const teams = useApiData<Team[]>(buildUrl('ministries', '/teams'), [])
-  const teamMembers = useApiData<TeamMember[]>(buildUrl('ministries', '/team-members'), [])
-  const teamRoles = useApiData<TeamRole[]>(buildUrl('ministries', '/team-roles'), [])
-  const people = useApiData<Person[]>(buildUrl('people', '/people'), [])
-  const eventSchedules = useApiData<EventSchedule[]>(buildUrl('events', '/event-schedules'), [])
-  const musicRepertoires = useApiData<{ id: number; event_id: number }[]>(buildUrl('music', '/repertoires'), [])
-  const musicRepertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [])
-  const musicSongs = useApiData<Song[]>(buildUrl('music', '/songs'), [])
-  const consejerias = useApiData<Consejeria[]>(buildUrl('consejeria', '/consejerias'), [])
-  const discipleshipCourses = useApiData<DiscipleshipCourse[]>(buildUrl('people', '/discipleship-courses'), [])
-  const discipleshipRecords = useApiData<PersonDiscipleshipRecord[]>(buildUrl('people', '/discipulado'), [])
-  const events = useApiData<Event[]>(buildUrl('events', '/events'), [])
-  const facilities = useApiData<Facility[]>(buildUrl('calendar', '/facilities'), [])
-  const reservations = useApiData<Reservation[]>(buildUrl('calendar', '/reservations'), [])
+  const currentUser = getAuthUser()
+  const canEditPeople = Boolean(currentUser?.permissions.some((permission) => permission.name === 'admin:personas'))
+  const moduleSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
+  // "Mi agenda" no pide permiso: cada persona ve sus propias invitaciones.
+  const allowedSections: AdminSection[] = [...moduleSections, 'agenda']
+  const [activeSection, setActiveSection] = useSectionHash<AdminSection>(allowedSections, allowedSections[0] ?? 'resumen')
+  // Cada sección pide solo lo que muestra; al volver a ella, sus datos se actualizan.
+  const isOn = (...sections: AdminSection[]) => sections.includes(activeSection)
+  const ministries = useApiData<Ministry[]>(buildUrl('ministries', '/ministries'), [], isOn('resumen', 'ministerios', 'seguimiento', 'comunicados', 'calendario', 'metricas', 'mapa'))
+  const teams = useApiData<Team[]>(buildUrl('ministries', '/teams'), [], isOn('ministerios', 'seguimiento', 'comunicados', 'calendario', 'metricas', 'mapa'))
+  const teamMembers = useApiData<TeamMember[]>(buildUrl('ministries', '/team-members'), [], isOn('ministerios', 'seguimiento', 'consejerias', 'calendario', 'metricas', 'mapa'))
+  const teamRoles = useApiData<TeamRole[]>(buildUrl('ministries', '/team-roles'), [], isOn('ministerios', 'seguimiento', 'metricas', 'mapa'))
+  const people = useApiData<Person[]>(buildUrl('people', '/people'), [], isOn('resumen', 'ministerios', 'seguimiento', 'consejerias', 'calendario', 'metricas', 'mapa'))
+  const eventSchedules = useApiData<EventSchedule[]>(buildUrl('events', '/event-schedules'), [], isOn('calendario'))
+  const musicRepertoires = useApiData<{ id: number; event_id: number }[]>(buildUrl('music', '/repertoires'), [], isOn('calendario'))
+  const musicRepertoireSongs = useApiData<RepertoireSong[]>(buildUrl('music', '/repertoire-songs'), [], isOn('calendario'))
+  const musicSongs = useApiData<Song[]>(buildUrl('music', '/songs'), [], isOn('calendario'))
+  const consejerias = useApiData<Consejeria[]>(buildUrl('consejeria', '/consejerias'), [], isOn('consejerias'))
+  const discipleshipCourses = useApiData<DiscipleshipCourse[]>(buildUrl('people', '/discipleship-courses'), [], isOn('seguimiento'))
+  const discipleshipRecords = useApiData<PersonDiscipleshipRecord[]>(buildUrl('people', '/discipulado'), [], isOn('seguimiento'))
+  const events = useApiData<Event[]>(buildUrl('events', '/events'), [], isOn('resumen', 'calendario', 'metricas'))
+  const facilities = useApiData<Facility[]>(buildUrl('calendar', '/facilities'), [], isOn('resumen', 'calendario'))
+  const reservations = useApiData<Reservation[]>(buildUrl('calendar', '/reservations'), [], isOn('resumen', 'calendario'))
   const participation = useApiData<ParticipationReport>(buildUrl('reports', '/reports/participation'), {
     total_activos: 0,
     total_voluntarios: 0,
-  })
+  }, isOn('resumen'))
   const attendance = useApiData<AttendanceReport>(buildUrl('reports', '/reports/attendance'), {
     total_asistencia: 0,
     total_visitantes: 0,
     total_servidores: 0,
     event_id: null,
-  })
+  }, isOn('metricas'))
   const attendanceHistory = useApiData<AttendanceSnapshot[]>(
     buildUrl('reports', '/reports/attendance/history'),
-    []
-  )
+    [], isOn('metricas'))
 
   const [ministryForm, setMinistryForm] = useState({ name: '', description: '', parent_id: '' })
   const [teamForm, setTeamForm] = useState({ name: '', ministry_id: '', description: '' })
@@ -243,11 +211,9 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     observaciones: '',
     estado: 'abierta',
   })
-  const currentUser = getAuthUser()
-  const moduleSections = getAllowedSections('admin', currentUser?.permissions ?? []) as AdminSection[]
-  // "Mi agenda" no pide permiso: cada persona ve sus propias invitaciones.
-  const allowedSections: AdminSection[] = [...moduleSections, 'agenda']
-  const [activeSection, setActiveSection] = useState<AdminSection>(allowedSections[0] ?? 'resumen')
+  const calendarReady = [events, eventSchedules, reservations, facilities, musicRepertoires, musicRepertoireSongs, musicSongs].every(
+    (source) => source.loaded
+  )
   const handleSectionChange = (section: AdminSection) => {
     if (allowedSections.includes(section)) {
       setActiveSection(section)
@@ -416,6 +382,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         .filter(Boolean)
         .join(', ')
       return {
+        id: person.id,
         name: person.name,
         status: person.status ?? '—',
         gender: person.gender ? (normalizeGender(person.gender) === 'Otros' ? person.gender : normalizeGender(person.gender)) : '—',
@@ -444,9 +411,8 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     if (!trackingSearch.trim()) {
       return peopleTrackingRows
     }
-    const query = trackingSearch.trim().toLowerCase()
     return peopleTrackingRows.filter((row) =>
-      Object.values(row).some((value) => String(value).toLowerCase().includes(query))
+      matchesWords([row.name, row.email, row.phone, row.ministry, row.team, row.role, row.status].join(' '), trackingSearch)
     )
   }, [peopleTrackingRows, trackingSearch])
 
@@ -1088,15 +1054,11 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
     if (!calendarReservationForm.id && !calendarEventForm.id) return false
     setActionStatus(null)
     try {
-      if (calendarReservationForm.id) {
-        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), {
-          method: 'DELETE',
-        })
-      }
       if (calendarEventForm.id) {
-        await fetchJson(buildUrl('events', `/events/${calendarEventForm.id}`), {
-          method: 'DELETE',
-        })
+        // El servidor libera también su reserva, sus turnos y su banda.
+        await fetchJson(buildUrl('events', `/events/${calendarEventForm.id}`), { method: 'DELETE' })
+      } else {
+        await fetchJson(buildUrl('calendar', `/reservations/${calendarReservationForm.id}`), { method: 'DELETE' })
       }
       handleCalendarCombinedClear()
       events.refresh()
@@ -1211,6 +1173,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         )}
 
         <ErrorBoundary scope="section" resetKey={activeSection}>
+        <Suspense fallback={<div className="loading">Cargando…</div>}>
         {allowedSections.includes('resumen') && activeSection === 'resumen' && (
           <DashboardSummary
             ministriesCount={ministries.data.length}
@@ -1262,10 +1225,10 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
 
         {ministryDeleteTarget && ministryDeletePreview && (
           <div className="modal-backdrop" onClick={closeMinistryDeleteModal}>
-            <div className="modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+            <div className="modal" role="dialog" aria-modal="true" aria-label="Eliminar ministerio" onClick={(event) => event.stopPropagation()}>
               <div className="modal-header">
                 <h3>Eliminar ministerio</h3>
-                <button className="action-button ghost" type="button" onClick={closeMinistryDeleteModal} disabled={isDeletingMinistry}>✕</button>
+                <button className="action-button ghost" type="button" onClick={closeMinistryDeleteModal} disabled={isDeletingMinistry} aria-label="Cerrar" data-dialog-close>✕</button>
               </div>
               <p style={{ margin: '8px 0 14px' }}>
                 Se eliminará <strong>{ministryDeleteTarget.name}</strong>
@@ -1306,7 +1269,16 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
             peopleLoading={people.loading}
             teamMembersLoading={teamMembers.loading}
             peopleError={people.error}
+            peopleById={peopleById}
+            canEditPeople={canEditPeople}
+            onPeopleChanged={people.refresh}
           />
+        )}
+
+        {allowedSections.includes('comunicados') && activeSection === 'comunicados' && (
+          <section className="section-grid">
+            <AnnouncementsPanel ministries={ministries.data} teams={teams.data} />
+          </section>
         )}
 
         {allowedSections.includes('consejerias') && activeSection === 'consejerias' && (
@@ -1328,7 +1300,11 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
           />
         )}
 
-        {allowedSections.includes('calendario') && activeSection === 'calendario' && (
+        {/* Editar un evento sin su cronograma o su reserva cargados los pisaría: se espera a tenerlos. */}
+        {allowedSections.includes('calendario') && activeSection === 'calendario' && !calendarReady && (
+          <div className="loading">Cargando calendario…</div>
+        )}
+        {allowedSections.includes('calendario') && activeSection === 'calendario' && calendarReady && (
           <CalendarPanel
             calendarMonthLabel={calendarMonthLabel}
             calendarDays={calendarDays}
@@ -1413,6 +1389,7 @@ const AdminApp = ({ onLogout }: AdminAppProps) => {
         {allowedSections.includes('proveedores') && activeSection === 'proveedores' && <VendorsPanel />}
         {allowedSections.includes('voluntarios') && activeSection === 'voluntarios' && <VolunteerShiftsPanel />}
         {activeSection === 'agenda' && <MyAgenda />}
+        </Suspense>
         </ErrorBoundary>
       </main>
     </div>

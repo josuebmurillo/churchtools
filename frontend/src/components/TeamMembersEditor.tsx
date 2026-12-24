@@ -1,3 +1,4 @@
+import SearchSelect from './SearchSelect'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Person, Team, TeamMember, TeamRole } from '../types'
@@ -29,7 +30,6 @@ const TeamMembersEditor = ({
   onChanged,
 }: TeamMembersEditorProps) => {
   const [mode, setMode] = useState<Mode>('idle')
-  const [search, setSearch] = useState('')
   const [personId, setPersonId] = useState('')
   const [roleId, setRoleId] = useState('')
   const [newPerson, setNewPerson] = useState(EMPTY_PERSON)
@@ -40,20 +40,15 @@ const TeamMembersEditor = ({
 
   const memberIds = useMemo(() => new Set(members.map((member) => member.person_id)), [members])
 
-  const candidates = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return sortPeopleByName(people.filter((person) => !memberIds.has(person.id))).filter((person) =>
-      query
-        ? [person.name, person.email, person.phone].some((value) => value?.toLowerCase().includes(query))
-        : true,
-    )
-  }, [people, memberIds, search])
+  const candidates = useMemo(
+    () => sortPeopleByName(people.filter((person) => !memberIds.has(person.id))),
+    [people, memberIds]
+  )
 
   const sameName = useMemo(() => findSameNamePeople(people, newPerson.name), [people, newPerson.name])
 
   const reset = () => {
     setMode('idle')
-    setSearch('')
     setPersonId('')
     setRoleId('')
     setNewPerson(EMPTY_PERSON)
@@ -241,41 +236,23 @@ const TeamMembersEditor = ({
 
           {mode === 'existing' && (
             <form className="team-members__form" onSubmit={handleAddExisting}>
-              <label className="field">
-                Buscar
-                <input
-                  className="input"
-                  type="search"
-                  placeholder="Nombre, correo o teléfono"
-                  value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value)
-                    setPersonId('')
-                  }}
-                />
-              </label>
-              <label className="field">
-                Persona ({candidates.length})
-                <select
-                  className="input"
-                  value={personId}
-                  onChange={(event) => setPersonId(event.target.value)}
-                  required
-                >
-                  <option value="">Elige una persona</option>
-                  {candidates.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name}
-                      {person.email ? ` · ${person.email}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {candidates.length === 0 && (
-                <p className="team-members__hint">
-                  No aparece nadie con ese dato. Si no está registrada, usa <strong>Persona nueva</strong>.
-                </p>
-              )}
+              <SearchSelect
+                label="Persona"
+                options={candidates.map((person) => ({
+                  value: String(person.id),
+                  label: person.name,
+                  hint: [person.email, person.phone].filter(Boolean).join(' · '),
+                }))}
+                value={personId}
+                onChange={setPersonId}
+                placeholder="Escribe el nombre, correo o teléfono"
+                required
+                help={
+                  <p className="team-members__hint">
+                    Si no aparece, no está registrada: usa <strong>Persona nueva</strong>.
+                  </p>
+                }
+              />
               {roleSelect}
               <div className="team-members__actions">
                 <button className="action-button" type="submit" disabled={busy}>
@@ -312,7 +289,6 @@ const TeamMembersEditor = ({
                         className="action-button ghost"
                         onClick={() => {
                           setMode('existing')
-                          setSearch(person.name)
                           setPersonId(String(person.id))
                           setNewPerson(EMPTY_PERSON)
                         }}

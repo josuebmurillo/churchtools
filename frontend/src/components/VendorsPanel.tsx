@@ -80,10 +80,10 @@ type VendorModalProps = {
 
 const VendorModal = ({ title, form, setForm, error, loading, onSubmit, onClose }: VendorModalProps) => (
   <div className="modal-backdrop" onClick={onClose}>
-    <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <h3>{title}</h3>
-        <button className="action-button ghost" type="button" onClick={onClose}>✕</button>
+        <button className="action-button ghost" type="button" onClick={onClose} aria-label="Cerrar" data-dialog-close>✕</button>
       </div>
       <form className="form" onSubmit={onSubmit}>
         <label className="field">
@@ -186,10 +186,10 @@ type DeleteConfirmProps = {
 
 const DeleteConfirm = ({ vendor, loading, error, onConfirm, onCancel }: DeleteConfirmProps) => (
   <div className="modal-backdrop" onClick={onCancel}>
-    <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Eliminar proveedor" onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
         <h3>Eliminar proveedor</h3>
-        <button className="action-button ghost" type="button" onClick={onCancel}>✕</button>
+        <button className="action-button ghost" type="button" onClick={onCancel} aria-label="Cerrar" data-dialog-close>✕</button>
       </div>
       <p style={{ margin: '12px 0' }}>
         ¿Confirmas que deseas eliminar a <strong>{vendor.name}</strong>?
@@ -312,6 +312,7 @@ const VendorsPanel: React.FC = () => {
           <input
             className="input"
             type="search"
+            aria-label="Buscar proveedor"
             placeholder="Buscar por nombre, contacto o categoría…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -320,6 +321,7 @@ const VendorsPanel: React.FC = () => {
           {usedCategories.length > 0 && (
             <select
               className="input"
+              aria-label="Filtrar por categoría"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               style={{ flex: '0 1 200px' }}

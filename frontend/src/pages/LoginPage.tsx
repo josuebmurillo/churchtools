@@ -55,7 +55,7 @@ const ROLE_LABELS: Record<string, string> = {
   volunteers: 'Voluntarios',
 }
 
-const MIN_PASSWORD_LENGTH = 6
+const MIN_PASSWORD_LENGTH = 8
 const INVITATION_PARAM = 'invitacion'
 
 /** Convierte la respuesta de error del backend en un mensaje para la persona. */
@@ -71,7 +71,7 @@ const readableError = async (res: Response, fallback: string): Promise<string> =
   if (res.status === 401 || /invalid credentials/i.test(text)) return 'Correo/usuario o contraseña incorrectos.'
   if (/inactive|disabled|desactivada/i.test(text)) return 'Tu cuenta está desactivada. Habla con un administrador.'
   if (/already|exists|registered|ya existe|ya está en uso/i.test(text)) return 'Ya existe una cuenta con ese correo.'
-  if (res.status === 422) return 'Revisa los datos: el correo debe ser válido y la contraseña de al menos 6 caracteres.'
+  if (res.status === 422) return 'Revisa los datos: el correo debe ser válido y la contraseña de al menos 8 caracteres.'
   if (res.status >= 500) return 'El servidor no respondió bien. Intenta de nuevo en un momento.'
   return text || fallback
 }

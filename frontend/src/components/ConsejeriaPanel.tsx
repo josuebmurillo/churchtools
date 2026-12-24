@@ -1,3 +1,4 @@
+import SearchSelect from './SearchSelect'
 import { useMemo, useState } from 'react'
 import FormDialog from './FormDialog'
 import type { FormEvent } from 'react'
@@ -147,49 +148,31 @@ const ConsejeriaPanel = ({
           onClose={closeForm}
         >
             <form className="form" onSubmit={submitForm}>
-              <label className="field">
-                Persona solicitante
-                <select
-                  className="input"
-                  value={consejeriaForm.solicitante_person_id}
-                  onChange={(event) =>
-                    setConsejeriaForm({ ...consejeriaForm, solicitante_person_id: event.target.value })
-                  }
-                  required
-                >
-                  <option value="">Selecciona una persona</option>
-                  {people.map((person) => (
-                    <option key={`consejeria-solicitante-${person.id}`} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Persona solicitante"
+                options={people.map((person) => ({ value: String(person.id), label: person.name, hint: person.phone ?? '' }))}
+                value={consejeriaForm.solicitante_person_id}
+                onChange={(personId) => setConsejeriaForm({ ...consejeriaForm, solicitante_person_id: personId })}
+                placeholder="Escribe el nombre"
+                required
+              />
 
-              <label className="field">
-                Consejero
-                <select
-                  className="input"
-                  value={consejeriaForm.consejero_person_id}
-                  onChange={(event) =>
-                    setConsejeriaForm({
-                      ...consejeriaForm,
-                      consejero_person_id: event.target.value,
-                      // Al asignar consejero a una solicitud, pasa a abierta.
-                      estado:
-                        consejeriaForm.estado === 'solicitada' && event.target.value ? 'abierta' : consejeriaForm.estado,
-                    })
-                  }
-                  required={!['solicitada', 'cerrada'].includes(consejeriaForm.estado)}
-                >
-                  <option value="">Selecciona un consejero</option>
-                  {serverPeople.map((person) => (
-                    <option key={`consejeria-consejero-${person.id}`} value={person.id}>
-                      {person.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Consejero"
+                options={serverPeople.map((person) => ({ value: String(person.id), label: person.name }))}
+                value={consejeriaForm.consejero_person_id}
+                onChange={(personId) =>
+                  setConsejeriaForm({
+                    ...consejeriaForm,
+                    consejero_person_id: personId,
+                    // Al asignar consejero a una solicitud, pasa a abierta.
+                    estado: consejeriaForm.estado === 'solicitada' && personId ? 'abierta' : consejeriaForm.estado,
+                  })
+                }
+                placeholder="Escribe el nombre"
+                emptyLabel="Sin consejero todavía"
+                required={!['solicitada', 'cerrada'].includes(consejeriaForm.estado)}
+              />
 
               <label className="field">
                 Fecha

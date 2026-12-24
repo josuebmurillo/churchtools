@@ -113,9 +113,13 @@ services:
       TZ: ${BACKUP_TZ:-America/Costa_Rica}
       BACKUP_HOUR: ${BACKUP_HOUR:-3}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_FILES: ${BACKUP_FILES:-1}
+      BACKUP_KEEP_DELETED_DAYS: ${BACKUP_KEEP_DELETED_DAYS:-30}
     volumes:
       - ./scripts/backup_loop.sh:/backup_loop.sh:ro
       - ${BACKUP_HOST_DIR:-./backups}:/backups
+      - pdfs_data:/files/pdfs:ro
+      - multitracks_data:/files/multitracks:ro
     depends_on:
       app-db:
         condition: service_healthy

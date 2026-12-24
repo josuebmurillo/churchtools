@@ -13,7 +13,8 @@ FIXTURE = Path(__file__).parent / "fixtures" / "legacy_routes.json"
 
 
 def _current_routes() -> set[tuple[str, str]]:
-    return {(m, r.path) for r in app.routes for m in getattr(r, "methods", []) if m != "HEAD"}
+    paths = app.openapi()["paths"]
+    return {(method.upper(), path) for path, methods in paths.items() for method in methods}
 
 
 def test_every_legacy_route_is_mounted_under_api_prefix():
@@ -76,6 +77,7 @@ def test_no_unexpected_business_routes():
         ("GET", "/api/music/band-schedule/me"),
         ("POST", "/api/music/band-schedule/suggest"),
         ("PUT", "/api/music/band-schedule/{event_id}"),
+        ("PUT", "/api/music/repertoires/{repertoire_id}/notes"),
         # Avance de la carga de un ZIP de multipistas.
         ("GET", "/api/multitracks/songs/{song_id}/upload-status"),
     }

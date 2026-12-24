@@ -1,5 +1,6 @@
 // Invitados de un evento: quién está invitado (por su equipo, su ministerio, toda la iglesia o
 // una invitación individual), qué respondió, y sumar o quitar personas sueltas.
+import { confirmAction } from '../utils/confirm'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Person } from '../types'
 import {
@@ -85,7 +86,7 @@ const EventInvitees = ({ eventId, people }: { eventId: number; people: Person[] 
   }
 
   const uninvite = async (personId: number, name: string) => {
-    if (!window.confirm(`¿Quitar la invitación individual de ${name}?`)) return
+    if (!(await confirmAction(`¿Quitar la invitación individual de ${name}?`, 'Quitar'))) return
     setBusy(true)
     setStatus('')
     try {

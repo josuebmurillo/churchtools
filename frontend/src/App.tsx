@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState, Suspense } from 'react'
 import ErrorBoundary from './components/ErrorBoundary'
-import './App.css'
-import AdminApp from './pages/AdminApp'
+import './styles/index.css'
+import ConfirmHost from './components/ConfirmHost'
+import { startDialogFocus } from './utils/dialogFocus'
 import LoginPage from './pages/LoginPage'
 import { withQueryClientProvider } from './utils/withQueryClientProvider'
 import SessionExpiredDialog from './components/SessionExpiredDialog'
@@ -15,15 +16,15 @@ import {
   setAuthUser,
   type BuildVariant,
 } from './services/api'
-import VolunteerApp from './pages/VolunteerApp'
+// Cada app descarga solo su propio código.
+const LazyAdminApp = React.lazy(() => import('./pages/AdminApp'))
+const LazyVolunteerApp = React.lazy(() => import('./pages/VolunteerApp'))
 const LazyMusicApp = React.lazy(() => import('./pages/MusicApp'))
 
 const APP_VARIANT = (import.meta.env.VITE_APP_VARIANT || 'admin') as BuildVariant
 
 const MusicAppWithProvider = withQueryClientProvider((props: { onLogout: () => void }) => (
-  <Suspense fallback={<div className="loading">Cargando módulo de música…</div>}>
-    <LazyMusicApp {...props} />
-  </Suspense>
+  <LazyMusicApp {...props} />
 ))
 
 const App = () => {
@@ -96,6 +97,8 @@ const App = () => {
     }
   }, [isAuthenticated])
 
+  useEffect(() => startDialogFocus(), [])
+
   if (!isAuthenticated) {
     return <LoginPage onLogin={handleLogin} variant={APP_VARIANT} />
   }
@@ -106,9 +109,12 @@ const App = () => {
 
   return (
     <ErrorBoundary>
-      {APP_VARIANT === 'music' && <MusicAppWithProvider onLogout={handleLogout} />}
-      {APP_VARIANT === 'volunteers' && <VolunteerApp onLogout={handleLogout} />}
-      {APP_VARIANT === 'admin' && <AdminApp onLogout={handleLogout} />}
+      <Suspense fallback={<div className="loading">Cargando…</div>}>
+        {APP_VARIANT === 'music' && <MusicAppWithProvider onLogout={handleLogout} />}
+        {APP_VARIANT === 'volunteers' && <LazyVolunteerApp onLogout={handleLogout} />}
+        {APP_VARIANT === 'admin' && <LazyAdminApp onLogout={handleLogout} />}
+      </Suspense>
+      <ConfirmHost />
       {sessionExpired && (
         <SessionExpiredDialog onClose={() => setSessionExpired(false)} onLogout={handleLogout} />
       )}

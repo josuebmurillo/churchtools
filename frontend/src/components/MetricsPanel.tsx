@@ -1,3 +1,5 @@
+import '../utils/registerCharts'
+import { confirmAction } from '../utils/confirm'
 import { useMemo, useState, type FormEvent } from 'react'
 import FormDialog from './FormDialog'
 import { Bar, Doughnut, Line } from 'react-chartjs-2'
@@ -341,7 +343,7 @@ const MetricsPanel = ({
                   className="action-button danger"
                   type="button"
                   onClick={async () => {
-                    if (!window.confirm('¿Eliminar este reporte de asistencia?')) return
+                    if (!(await confirmAction('¿Eliminar este reporte de asistencia?', 'Eliminar'))) return
                     await onDeleteAttendanceReport(row.id)
                     if (editingAttendanceId === row.id) {
                       setEditingAttendanceId(null)

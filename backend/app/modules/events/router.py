@@ -3,10 +3,11 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, func, inspect, text
+from sqlalchemy import Boolean, Column, Integer, String, UniqueConstraint, inspect, text
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 from app.modules.security.router import UserModel, get_current_user
 
 router = APIRouter()
@@ -19,7 +20,7 @@ class EventModel(Base):
     __tablename__ = "events"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
-    date = Column(String, nullable=True)
+    date = Column(String, nullable=True, index=True)
     ministry_id = Column(Integer, nullable=True)
     schedule = Column(String, nullable=True)
     is_worship = Column(Boolean, nullable=False, default=False)
@@ -32,7 +33,7 @@ class EventModel(Base):
 class EventScheduleModel(Base):
     __tablename__ = "event_schedules"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
     inicio = Column(String, nullable=True)
     fin = Column(String, nullable=True)
     tipo = Column(String, nullable=True)
@@ -43,7 +44,7 @@ class EventScheduleModel(Base):
 class EventAssignmentModel(Base):
     __tablename__ = "event_assignments"
     id = Column(Integer, primary_key=True, index=True)
-    event_id = Column(Integer, nullable=False)
+    event_id = Column(Integer, nullable=False, index=True)
     team_id = Column(Integer, nullable=False)
     responsable_person_id = Column(Integer, nullable=True)
 
@@ -55,7 +56,7 @@ class EventGuestModel(Base):
     __table_args__ = (UniqueConstraint("event_id", "person_id", name="uq_event_guest"),)
     id = Column(Integer, primary_key=True, index=True)
     event_id = Column(Integer, nullable=False, index=True)
-    person_id = Column(Integer, nullable=False)
+    person_id = Column(Integer, nullable=False, index=True)
     added_by_user_id = Column(Integer, nullable=True)
     created_at = Column(String, nullable=True)
 
@@ -143,8 +144,8 @@ def ensure_event_schedules_extra_columns():
 
 
 class EventCreate(BaseModel):
-    name: str
-    date: Optional[str] = None
+    name: Name
+    date: OptionalIsoDate = None
     ministry_id: Optional[int] = None
     schedule: Optional[str] = None
     is_worship: bool = False
@@ -159,8 +160,8 @@ class Event(EventCreate):
 
 class EventScheduleCreate(BaseModel):
     event_id: int
-    inicio: Optional[str] = None
-    fin: Optional[str] = None
+    inicio: OptionalIsoDate = None
+    fin: OptionalIsoDate = None
     tipo: Optional[str] = None
     observacion: Optional[str] = None
     encargado_person_id: Optional[int] = None
@@ -284,12 +285,39 @@ def update_event(event_id: int, payload: EventCreate):
         return event
 
 
+def release_event_links(db, event_id: int) -> None:
+    """Al borrar un evento se libera su espacio y se van sus turnos y su banda.
+
+    La asistencia es historia: si ya se registró por persona, el evento no se borra; los totales se
+    conservan con su fecha, sin el evento.
+    """
+    from app.modules.calendar.router import ReservationModel
+    from app.modules.music.bands import BandAssignmentModel, BandEventPositionModel
+    from app.modules.people.router import AttendanceModel
+    from app.modules.reports.router import AttendanceSnapshotModel, ParticipationSnapshotModel
+    from app.modules.volunteers.router import ShiftAssignmentModel, ShiftModel
+
+    if db.query(AttendanceModel.id).filter_by(event_id=event_id).first():
+        raise HTTPException(
+            status_code=409, detail="Ese evento tiene asistencia registrada y no se puede eliminar."
+        )
+    shift_ids = [shift_id for (shift_id,) in db.query(ShiftModel.id).filter_by(event_id=event_id)]
+    if shift_ids:
+        db.query(ShiftAssignmentModel).filter(ShiftAssignmentModel.shift_id.in_(shift_ids)).delete()
+        db.query(ShiftModel).filter(ShiftModel.id.in_(shift_ids)).delete()
+    for model in (ReservationModel, BandAssignmentModel, BandEventPositionModel):
+        db.query(model).filter_by(event_id=event_id).delete()
+    for model in (AttendanceSnapshotModel, ParticipationSnapshotModel):
+        db.query(model).filter_by(event_id=event_id).update({"event_id": None})
+
+
 @router.delete("/events/{event_id}")
 def delete_event(event_id: int):
     with SessionLocal() as db:
         event = db.get(EventModel, event_id)
         if not event:
             raise HTTPException(status_code=404, detail="Ese evento ya no existe.")
+        release_event_links(db, event_id)
         schedules = db.query(EventScheduleModel).filter_by(event_id=event_id).all()
         assignments = db.query(EventAssignmentModel).filter_by(event_id=event_id).all()
         for schedule in schedules:
@@ -614,21 +642,12 @@ def person_shifts(db, person_id: int) -> dict[int, list[dict]]:
 
 
 def person_for_user(user: UserModel) -> Optional[int]:
-    """La persona vinculada a la cuenta; si no hay, la que tenga el mismo correo."""
-    if user.person_id:
-        return user.person_id
-    from app.modules.people import router as people
+    """La persona vinculada a la cuenta. El vínculo lo decide un administrador.
 
-    if not user.email:
-        return None
-    with SessionLocal() as db:
-        person = (
-            db.query(people.PersonModel)
-            .filter(people.PersonModel.email.isnot(None))
-            .filter(func.lower(people.PersonModel.email) == user.email.strip().lower())
-            .first()
-        )
-        return person.id if person else None
+    No se busca por correo: quien se registra puede escribir el de otra persona y vería su agenda y
+    sus consejerías.
+    """
+    return user.person_id
 
 
 def schedules_by_event(db, event_ids: list[int]) -> dict[int, list[dict]]:
@@ -664,7 +683,7 @@ def my_agenda(current_user: UserModel = Depends(get_current_user)):
     since = (datetime.now(LOCAL_TZ).date() - timedelta(days=30)).isoformat()
     with SessionLocal() as db:
         person = db.get(people.PersonModel, person_id)
-        events = [e for e in db.query(EventModel).all() if e.date and e.date[:10] >= since]
+        events = db.query(EventModel).filter(EventModel.date >= since).all()
         reasons = person_scope_reasons(db, person_id, events)
         invited = [e for e in events if e.id in reasons]
         rsvps = {r.event_id: r for r in db.query(EventRsvpModel).filter_by(person_id=person_id).all()}

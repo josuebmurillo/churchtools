@@ -6,6 +6,7 @@ from sqlalchemy import Column, Integer, String, func
 from sqlalchemy.orm import declarative_base
 
 from app.core.db import SessionLocal, engine
+from app.core.fields import Name, OptionalIsoDate
 
 router = APIRouter()
 
@@ -25,7 +26,7 @@ class TeamModel(Base):
     __tablename__ = "teams"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
-    ministry_id = Column(Integer, nullable=True)
+    ministry_id = Column(Integer, nullable=True, index=True)
     description = Column(String, nullable=True)
 
 
@@ -34,14 +35,14 @@ class TeamRoleModel(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, nullable=False)
     level = Column(Integer, nullable=True)
-    ministry_id = Column(Integer, nullable=True)
+    ministry_id = Column(Integer, nullable=True, index=True)
 
 
 class TeamMemberModel(Base):
     __tablename__ = "team_members"
     id = Column(Integer, primary_key=True, index=True)
-    person_id = Column(Integer, nullable=False)
-    team_id = Column(Integer, nullable=False)
+    person_id = Column(Integer, nullable=False, index=True)
+    team_id = Column(Integer, nullable=False, index=True)
     role_id = Column(Integer, nullable=True)
     fecha_ingreso = Column(String, nullable=True)
     estado = Column(String, nullable=True)
@@ -52,7 +53,7 @@ def init_db():
 
 
 class MinistryCreate(BaseModel):
-    name: str
+    name: Name
     description: Optional[str] = None
     parent_id: Optional[int] = None
 
@@ -63,7 +64,7 @@ class Ministry(MinistryCreate):
 
 
 class TeamCreate(BaseModel):
-    name: str
+    name: Name
     ministry_id: Optional[int] = None
     description: Optional[str] = None
 
@@ -74,7 +75,7 @@ class Team(TeamCreate):
 
 
 class TeamRoleCreate(BaseModel):
-    name: str
+    name: Name
     level: Optional[int] = None
     ministry_id: int
 
@@ -88,7 +89,7 @@ class TeamMemberCreate(BaseModel):
     person_id: int
     team_id: int
     role_id: Optional[int] = None
-    fecha_ingreso: Optional[str] = None
+    fecha_ingreso: OptionalIsoDate = None
     estado: Optional[str] = None
 
 

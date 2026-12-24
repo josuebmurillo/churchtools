@@ -1,6 +1,7 @@
 // "Mis equipos" en la app de Voluntarios. Muestra los equipos de la persona y su rol en cada uno.
 // En los que lidera (rol Líder o Coordinador) crea eventos para el equipo, ve quién confirmó y
 // cambia el rol de los integrantes, sin entrar a Administración.
+import { confirmAction } from '../utils/confirm'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import FormDialog from './FormDialog'
 import { dateKeyOf, formatShortDate, timeOf, toLocalDateKey } from '../utils/calendar'
@@ -65,7 +66,7 @@ const LeaderTeams = ({ teams, personId }: Props) => {
   }
 
   const removeEvent = async (event: TeamEvent) => {
-    if (!window.confirm(`¿Borrar «${event.name}»? Desaparece de la agenda de tu equipo.`)) return
+    if (!(await confirmAction(`¿Borrar «${event.name}»? Desaparece de la agenda de tu equipo.`, 'Borrar'))) return
     try {
       await deleteTeamEvent(event.id)
       setEvents((current) => current.filter((item) => item.id !== event.id))

@@ -1,0 +1,896 @@
+/* ── Música: disponibilidad y rol mensual ─────────────────── */
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.month-nav strong {
+  min-width: 150px;
+  text-align: center;
+  font-size: 1.05rem;
+}
+
+.checkbox-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.checkbox-inline input {
+  width: auto;
+  margin: 0;
+}
+
+.availability-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 14px 0 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.availability-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.availability-legend__count {
+  margin-left: auto;
+  color: var(--text);
+}
+
+.availability-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.availability-dot.is-off {
+  background: color-mix(in srgb, var(--danger) 70%, transparent);
+}
+
+.availability-dot.is-culto {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.availability-dot.is-playing {
+  background: var(--primary);
+}
+
+.availability-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.2s;
+}
+
+.availability-calendar.is-loading {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.availability-calendar__head,
+.availability-calendar__week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.availability-calendar__head span {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.availability-day {
+  min-height: 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  min-width: 0;
+}
+
+.availability-day:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+}
+
+.availability-day:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.availability-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.availability-day.is-empty {
+  border: none;
+  background: transparent;
+  cursor: default;
+}
+
+.availability-day.is-past {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.availability-day:disabled:not(.is-past) {
+  cursor: default;
+}
+
+.availability-day.is-today .availability-day__number {
+  background: var(--accent);
+  color: #fff;
+}
+
+.availability-day.has-culto {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.availability-day.is-playing {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 70%, transparent);
+}
+
+.availability-day.is-off {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+
+.availability-day__number {
+  font-weight: 700;
+  font-size: 0.9rem;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.availability-day__culto,
+.availability-day__playing,
+.availability-day__off {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+.availability-day__culto {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.availability-day__playing {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary-dark);
+}
+
+.availability-day__off {
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .availability-calendar__head,
+  .availability-calendar__week {
+    gap: 3px;
+  }
+
+  .availability-day {
+    min-height: 52px;
+    padding: 4px;
+    align-items: center;
+  }
+
+  /* En el celular basta con el color: el texto no cabe. */
+  .availability-day__culto,
+  .availability-day__playing,
+  .availability-day__off {
+    font-size: 0;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .availability-day__culto {
+    background: var(--accent);
+  }
+
+  .availability-day__playing {
+    background: var(--primary);
+  }
+
+  .availability-day__off {
+    background: var(--danger);
+  }
+}
+
+.my-bands {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.my-bands__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+}
+
+.my-bands__item > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.my-bands__item > div strong::first-letter {
+  text-transform: uppercase;
+}
+
+.my-bands__item > div span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.my-bands__item.is-clash {
+  border-left-color: var(--danger);
+}
+
+.my-bands__warn {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--danger);
+}
+
+.band-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.band-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.band-grid {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.band-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 14px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.band-card.is-incomplete {
+  border-left-color: var(--warning);
+}
+
+.band-card.is-dirty {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.band-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.band-card__head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.band-card__head strong::first-letter {
+  text-transform: uppercase;
+}
+
+.band-card__head span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.band-status {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.band-status--saved {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary-dark);
+}
+
+.band-status--dirty {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+
+.band-slots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.band-slots li {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.band-slots__instrument {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.band-slots li.is-empty .band-slots__instrument {
+  color: var(--warning);
+}
+
+.band-slots select {
+  padding: 6px 8px;
+  font-size: 0.86rem;
+}
+
+.band-slots select.is-warning {
+  border-color: var(--danger);
+}
+
+.band-slots__warn {
+  grid-column: 2;
+  font-size: 0.75rem;
+  color: var(--danger);
+}
+
+.band-card__off {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.band-load h4 {
+  margin: 0 0 8px;
+}
+
+.band-load ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 14px;
+}
+
+.band-load li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.band-load li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.band-load li small {
+  flex-basis: 100%;
+  order: 3;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.musicians-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.musicians-add {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+}
+
+.musicians-add h4 {
+  margin: 0;
+}
+
+.musicians-add > button {
+  align-self: flex-start;
+}
+
+.musicians-add__search {
+  position: relative;
+}
+
+.musicians-add__results {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.musicians-add__results button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.musicians-add__results button:hover,
+.musicians-add__results button:focus-visible {
+  background: var(--surface-muted);
+}
+
+.musicians-add__picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.instrument-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+
+.instrument-chips legend {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.instrument-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.instrument-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.instrument-chip:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.instrument-chip.is-on {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
+  color: var(--primary-dark);
+  font-weight: 600;
+}
+
+.musicians-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.musicians-list li {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.musicians-list li.is-inactive {
+  opacity: 0.55;
+}
+
+.musicians-list__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .musicians-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .musicians-list li .instrument-chips {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.band-card.is-past {
+  opacity: 0.6;
+  border-left-color: var(--border);
+}
+
+.band-slots__agreed {
+  grid-column: 2;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.band-card__team summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  list-style: none;
+}
+
+.band-card__team summary::-webkit-details-marker {
+  display: none;
+}
+
+.band-card__team summary::after {
+  content: 'Ver equipo ▾';
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.band-card__team[open] summary::after {
+  content: 'Ocultar ▴';
+}
+
+.band-card__count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.band-card__count.is-ok {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary-dark);
+}
+
+.band-card__count.is-off {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.band-card__team ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.band-card__team li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.band-card__team li small {
+  color: var(--muted);
+  text-align: right;
+}
+
+.band-card__team li.is-off span {
+  color: var(--danger);
+}
+
+.band-card__team li.is-playing {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.band-slots--readonly li {
+  grid-template-columns: minmax(96px, auto) 1fr;
+  font-size: 0.85rem;
+}
+
+.band-slots--readonly li.is-empty span:last-child {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.band-slots--readonly li.is-me {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.band-card.is-clash {
+  border-left-color: var(--danger);
+}
+
+.band-mine-summary {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+/* Crear rol: puestos agrupados, cantidad variable e invitados */
+.band-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.band-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.band-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.band-stepper button {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.band-stepper button:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.band-stepper button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.band-stepper span {
+  min-width: 20px;
+  text-align: center;
+  color: var(--text);
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr;
+}
+
+.band-slots--grouped li.is-guest {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.band-guest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  font-size: 0.88rem;
+}
+
+.band-guest small,
+.band-guest-tag {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.band-guest small {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-size: 0.7rem;
+}
+
+.band-guest__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-guest__remove:hover {
+  background: var(--surface-muted);
+  color: var(--danger);
+}
+
+.band-add-position {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.band-card__guests {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.band-slots--grouped .band-slots__agreed,
+.band-slots--grouped .band-slots__warn {
+  grid-column: 1 / -1;
+}
+
+/* Crear rol: piezas tipo lego (cada lugar se quita con su ✕; se suman desde la paleta) */
+.band-group__count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text);
+  text-transform: none;
+}
+
+.band-slots--grouped li {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 4px;
+}
+
+.band-slot__remove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.band-slot__remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.band-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.band-pieces > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.band-piece {
+  padding: 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.band-piece:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--primary);
+  color: var(--primary-dark);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.band-piece:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.band-card__empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}

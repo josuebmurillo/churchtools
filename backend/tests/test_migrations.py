@@ -1,7 +1,11 @@
 """Migraciones con Alembic: una sola cabeza, coinciden con los modelos y se aplican al arrancar."""
 
+import os
+import subprocess
+import sys
 import tempfile
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
@@ -67,6 +71,33 @@ def test_database_from_before_alembic_is_upgraded_and_rerun_is_harmless():
     run_migrations(engine, fresh=False)
     assert current_revision(engine) == head_revision()
     run_migrations(engine, fresh=False)
+    assert current_revision(engine) == head_revision()
+
+
+@pytest.mark.parametrize("revision", ["0002_alinear", "0008_consejeria_solicitada", None])
+def test_app_starts_on_an_older_database_with_data(revision):
+    """Actualizar un servidor en uso: la app arranca con una base de una versión anterior y con setlists."""
+    engine = _temp_engine()
+    command.upgrade(alembic_config(engine), revision or "0002_alinear")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO events (id, name, date, is_worship, audience)"
+                " VALUES (1, 'Culto', '2026-12-27', 1, 'general')"
+            )
+        )
+        connection.execute(text("INSERT INTO repertoires (id, event_id) VALUES (1, 1)"))
+        if revision is None:  # de antes de Alembic
+            connection.execute(text("DROP TABLE alembic_version"))
+    script = (
+        "from fastapi.testclient import TestClient\n"
+        "from app.main import app\n"
+        "with TestClient(app) as client:\n"
+        "    assert client.get('/api/health').status_code == 200\n"
+    )
+    env = {**os.environ, "CHURCH_DATABASE_URL": str(engine.url)}
+    result = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-1500:]
     assert current_revision(engine) == head_revision()
 
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { MultitrackStem, Song } from '../types'
+import { songSearchRank } from '../utils/songSearch'
 import {
   SONG_STATUSES,
   SONG_STATUS_DESCRIPTIONS,
@@ -21,7 +22,7 @@ type LibrarySort = 'az' | 'za' | 'estado' | 'recientes'
 type LibraryView = 'tarjetas' | 'lista'
 
 const FILTERS: LibraryFilter[] = ['todas', ...SONG_STATUSES, ...SONG_TAGS, 'sin_estado']
-const PAGE_SIZE = 60
+const PAGE_SIZE = 24
 const PREFS_KEY = 'music_library_prefs_v1'
 
 const PROVIDER_LABELS: Record<MediaProvider, string> = {
@@ -175,39 +176,20 @@ const SongLibrary = ({
   )
 
   const results = useMemo(() => {
-    const query = search
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-    const filtered = songs.filter((song) => {
-      if (!matchesFilter(song, filter)) return false
-      if (!query) return true
-      const text = [
-        song.name,
-        song.author,
-        song.version_artist,
-        song.key,
-        song.category,
-        song.genre,
-        song.service_section,
-        isSongStatus(song.status) ? SONG_STATUS_LABELS[song.status] : '',
-        ...songTagsOf(song.tags).map((tag) => SONG_TAG_LABELS[tag]),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[̀-ͯ]/g, '')
-      return text.includes(query)
-    })
     const byName = (a: Song, b: Song) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
-    return filtered.sort((a, b) => {
-      if (sort === 'za') return byName(b, a)
-      if (sort === 'recientes') return b.id - a.id
-      if (sort === 'estado') return statusOrder(a) - statusOrder(b) || byName(a, b)
-      return byName(a, b)
-    })
+    return songs
+      .filter((song) => matchesFilter(song, filter))
+      .map((song) => ({ song, rank: songSearchRank(song, search) }))
+      .filter((item): item is { song: Song; rank: number } => item.rank !== null)
+      .sort(({ song: a, rank: rankA }, { song: b, rank: rankB }) => {
+        // Al buscar, primero lo que coincide en el título; dentro de eso, el orden elegido.
+        if (rankA !== rankB) return rankA - rankB
+        if (sort === 'za') return byName(b, a)
+        if (sort === 'recientes') return b.id - a.id
+        if (sort === 'estado') return statusOrder(a) - statusOrder(b) || byName(a, b)
+        return byName(a, b)
+      })
+      .map((item) => item.song)
   }, [songs, search, filter, sort])
 
   const visible = results.slice(0, visibleCount)

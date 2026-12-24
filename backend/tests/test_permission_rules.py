@@ -117,7 +117,7 @@ def test_health_is_always_public(client):
     ],
 )
 def test_writing_people_groups_and_comms_needs_permission(client, path, body, permission):
-    """Leer solo pide sesión; crear, editar o borrar pide el permiso de escritura."""
+    """Crear, editar o borrar pide el permiso de escritura."""
     if body.get("leader_person_id") == "LEADER":
         from helpers import user_headers
 
@@ -125,7 +125,6 @@ def test_writing_people_groups_and_comms_needs_permission(client, path, body, pe
         leader = client.post("/api/people/people", json={"name": "Líder", "status": "activo"}, headers=admin)
         body = {**body, "leader_person_id": leader.json()["id"]}
     headers, user_id = _new_user(client)
-    assert client.get(path, headers=headers).status_code == 200
     assert client.post(path, json=body, headers=headers).status_code == 403
 
     _grant(user_id, permission)

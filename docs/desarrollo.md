@@ -33,6 +33,7 @@ Backend:
 | `MULTITRACKS_STORAGE_DIR` | `/data/multitracks` | Carpeta de stems y audios |
 | `MULTITRACKS_WHISPER_MODEL` | `base` | Modelo de transcripción para detectar secciones (`tiny`, `base` o `small`) |
 | `MULTITRACKS_WHISPER_DEVICE` | auto | `cpu` o `cuda` |
+| `MULTITRACKS_MAX_UNZIPPED_MB` | `6144` | Tamaño máximo del contenido de un ZIP de multipistas ya descomprimido |
 | `SIGNED_URL_TTL_SECONDS` | `43200` (12 h) | Vigencia de las URL firmadas de PDF y audio |
 
 Frontend (se fijan al compilar):
@@ -158,7 +159,7 @@ docker compose exec backend python -m app.modules.multitracks.compact --song 105
 - `backend/tests/test_session.py`: renovación de sesión y cuentas desactivadas.
 - `backend/tests/test_event_audience.py`: a quién va un evento, "Mi agenda", confirmaciones e invitados individuales.
 - `backend/tests/test_business_rules.py`: reglas sin duplicados (roles, integrantes, canciones, asignaciones), horario de turnos y audiencia de comunicados.
-- Frontend: `npm test` (Vitest) prueba fechas locales, choque de reservas, horario del cronograma, estados de canciones, renovación de sesión, mensajes de error y vistas por rol (`src/**/*.test.ts`; configuración en `vitest.config.ts`).
+- Frontend: `npm test` (Vitest) prueba fechas locales, choque de reservas, horario del cronograma, estados de canciones, renovación de sesión, mensajes de error y vistas por rol (`src/**/*.test.ts`; configuración en `vitest.config.ts`). Los archivos `.test.tsx` prueban pantallas en un navegador simulado (jsdom y Testing Library): buscadores, tablas, ventanas, fichas de persona, comunicados, notas de ensayo y setlist.
 - Las pruebas crean usuarios con `backend/tests/helpers.py` (directo en la base, porque el registro ya no es libre).
 - Contra PostgreSQL: `CHURCH_DATABASE_URL=postgresql+psycopg2://... pytest`.
 

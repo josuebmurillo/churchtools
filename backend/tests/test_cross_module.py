@@ -28,7 +28,12 @@ def test_worship_schedule_creates_and_removes_setlist(client):
 
     other = client.post(
         "/api/events/event-schedules",
-        json={"event_id": event_id, "inicio": "09:00", "fin": "09:15", "tipo": "Bienvenida"},
+        json={
+            "event_id": event_id,
+            "inicio": "2026-06-07T09:00",
+            "fin": "2026-06-07T09:15",
+            "tipo": "Bienvenida",
+        },
         headers=headers,
     )
     assert other.status_code == 200, other.text
@@ -36,7 +41,12 @@ def test_worship_schedule_creates_and_removes_setlist(client):
 
     worship = client.post(
         "/api/events/event-schedules",
-        json={"event_id": event_id, "inicio": "09:15", "fin": "10:00", "tipo": "Alabanza y Adoración"},
+        json={
+            "event_id": event_id,
+            "inicio": "2026-06-07T09:15",
+            "fin": "2026-06-07T10:00",
+            "tipo": "Alabanza y Adoración",
+        },
         headers=headers,
     )
     assert worship.status_code == 200, worship.text
@@ -45,7 +55,12 @@ def test_worship_schedule_creates_and_removes_setlist(client):
     # Un segundo cronograma de alabanza no duplica el setlist.
     again = client.post(
         "/api/events/event-schedules",
-        json={"event_id": event_id, "inicio": "11:00", "fin": "11:30", "tipo": "worship"},
+        json={
+            "event_id": event_id,
+            "inicio": "2026-06-07T11:00",
+            "fin": "2026-06-07T11:30",
+            "tipo": "worship",
+        },
         headers=headers,
     )
     assert again.status_code == 200, again.text
@@ -61,7 +76,12 @@ def test_deleting_event_removes_its_setlist(client):
     event_id = client.post("/api/events/events", json={"name": "Vigilia"}, headers=headers).json()["id"]
     client.post(
         "/api/events/event-schedules",
-        json={"event_id": event_id, "inicio": "20:00", "fin": "21:00", "tipo": "Alabanza"},
+        json={
+            "event_id": event_id,
+            "inicio": "2026-06-07T20:00",
+            "fin": "2026-06-07T21:00",
+            "tipo": "Alabanza",
+        },
         headers=headers,
     )
     assert len(_event_repertoires(client, headers, event_id)) == 1

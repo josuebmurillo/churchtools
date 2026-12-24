@@ -1,5 +1,6 @@
 // Comunicados en la app de Voluntarios: los que le tocan a la persona (generales, de sus equipos y
 // ministerios). Quien lidera un equipo publica aquí para su equipo, sin entrar a Administración.
+import { confirmAction } from '../utils/confirm'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import FormDialog from './FormDialog'
 import { dateKeyOf, formatShortDate } from '../utils/calendar'
@@ -70,7 +71,7 @@ const VolunteerAnnouncements = ({ ledTeams }: { ledTeams: MyTeam[] }) => {
   }
 
   const remove = async (item: MyAnnouncement) => {
-    if (!window.confirm(`¿Borrar el comunicado «${item.title}»?`)) return
+    if (!(await confirmAction(`¿Borrar el comunicado «${item.title}»?`, 'Borrar'))) return
     try {
       await deleteTeamAnnouncement(item.id)
       setItems((current) => current.filter((row) => row.id !== item.id))
